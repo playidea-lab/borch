@@ -194,7 +194,8 @@ def _no_bool_subtract(dtype, other):
     """torch does not allow `-` on booleans. It points at `^` or `~`."""
     other_dtype = other.data.dtype if isinstance(other, Tensor) else _np.asarray(other).dtype
     if _np.dtype(dtype).kind == "b" or other_dtype.kind == "b":
-        raise RuntimeError(_like_torch(
+        # `NotImplementedError` since torch 2.15 (it was `RuntimeError`); the words held.
+        raise NotImplementedError(_like_torch(
             "Subtraction (`-`) is not available on a bool tensor. "
             "Use `^` (exclusive or) or `~` (not).",
             "Subtraction, the `-` operator, with a bool tensor is not supported. "
@@ -1448,14 +1449,18 @@ class Tensor:
                 _np.empty(0, dtype=_np.dtype(getattr(dtype, "np", dtype))),
                 "The output dtype of a mean has to be a floating point one.",
                 "mean(): could not infer output dtype. Input dtype must be either "
-                "a floating point or complex dtype")
+                "a floating point or complex dtype", kind=NotImplementedError)
             return self._cast_first(dtype).mean(dim, keepdim).to(dtype)
+        # **`NotImplementedError` since torch 2.15**, for both refusals — the integer
+        # input and the integer `dtype=`. The words did not change (measured on 2.13.0
+        # and 2.15.0 side by side); `nanmean(dtype=int64)` alone still raises
+        # `RuntimeError` there.
         _needs_float(
             self.data,
             "A mean exists over the reals only — the answer to a division does "
             "not fit in an integer or boolean cell. Call `.float()` first.",
             "mean(): could not infer output dtype. Input dtype must be either "
-            "a floating point or complex dtype")
+            "a floating point or complex dtype", kind=NotImplementedError)
         shape = self.data.shape
         n = self.data.size if dim is None else shape[dim]
 

@@ -169,7 +169,8 @@ def rfft(input, n=None, dim=-1, norm=None):                     # noqa: A002
     are conjugates and are not carried."""
     t = _wrap(input)
     if t.data.dtype.kind == "c":
-        raise RuntimeError(_like_torch(
+        # `TypeError` since torch 2.15 (it was `RuntimeError`) — `rfftn` and `ihfft` too.
+        raise TypeError(_like_torch(
             "rfft takes a real input — use `fft` for a complex one.",
             "rfft expects a real input tensor, but got complex"))
     axis = _axis(dim, t.data.ndim)

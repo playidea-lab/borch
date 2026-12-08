@@ -283,7 +283,8 @@ export function ifft(input: Tensor, n?: number | null, dim = -1,
 export function rfft(input: Tensor, n?: number | null, dim = -1,
                      norm?: string | null): Tensor {
   if (input.isComplex()) {
-    throw new RuntimeError("rfft expects a real input tensor, but got complex");
+    // `TypeError` since torch 2.15 (it was `RuntimeError`); the words held.
+    throw new TypeError("rfft expects a real input tensor, but got complex");
   }
   const axis = axisOf(dim, input.shape.length);
   const have = input.shape[axis] ?? 0;

@@ -896,23 +896,34 @@ class LBFGS(Optimizer):
     the fixed step is what happens when the argument is left at `None`.
     """
 
+    # **`maximize` arrived in torch 2.15**, keyword-only, and torch implements it in the
+    # two places a minimiser reads the objective: the gathered gradient is negated, and
+    # so is every loss the method compares. The loss `step` hands back is the closure's
+    # own, unnegated — read from torch 2.15's `lbfgs.py` and done the same here.
     def __init__(self, params, lr=1.0, max_iter=20, max_eval=None,
                  tolerance_grad=1e-7, tolerance_change=1e-9, history_size=100,
-                 line_search_fn=None):
+                 line_search_fn=None, *, maximize=False):
         if max_eval is None:
             max_eval = max_iter * 5 // 4
         super().__init__(params, dict(
             lr=lr, max_iter=max_iter, max_eval=max_eval,
             tolerance_grad=tolerance_grad, tolerance_change=tolerance_change,
-            history_size=history_size, line_search_fn=line_search_fn))
+            history_size=history_size, line_search_fn=line_search_fn,
+            maximize=maximize))
         if len(self.param_groups) != 1:
             raise ValueError("LBFGS takes a single parameter group.")
         self._global = {}
 
     def _flat_grad(self):
-        return _np.concatenate([
+        flat = _np.concatenate([
             (_np.zeros(p.data.size, dtype=p.data.dtype) if p.grad is None
              else p.grad.data.reshape(-1)) for p in self.params])
+        return -flat if self.param_groups[0].get("maximize", False) else flat
+
+    def _objective(self, loss):
+        """The loss as the minimiser reads it — negated under `maximize`."""
+        value = float(loss)
+        return -value if self.param_groups[0].get("maximize", False) else value
 
     def _add_step(self, size, direction):
         at = 0
@@ -940,7 +951,7 @@ class LBFGS(Optimizer):
         """
         self._set_param(x)
         self._add_step(t, d)
-        loss = float(closure())
+        loss = self._objective(closure())
         flat = self._flat_grad()
         self._set_param(x)
         return loss, flat
@@ -955,7 +966,7 @@ class LBFGS(Optimizer):
         st.setdefault("n_iter", 0)
 
         orig = closure()
-        loss = float(orig)
+        loss = self._objective(orig)
         evals = 1
         flat = self._flat_grad()
         if _np.abs(flat).max() <= tol_grad:
@@ -1032,7 +1043,7 @@ class LBFGS(Optimizer):
                 self._add_step(t, d)
                 if n_iter != max_iter:
                     # No re-measure on the last iteration — torch is the same.
-                    loss = float(closure())
+                    loss = self._objective(closure())
                     flat = self._flat_grad()
                     opt_cond = _np.abs(flat).max() <= tol_grad
                     ls_evals = 1

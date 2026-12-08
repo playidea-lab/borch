@@ -1890,8 +1890,13 @@ export class LBFGS extends Optimizer {
     private readonly toleranceChange = 1e-9,
     private readonly historySize = 100,
     private readonly lineSearchFn: string | null = null,
+    /**
+     * torch 2.15's keyword-only `maximize`: the joined gradient and every loss the
+     * method compares are negated; `step` still returns the closure's own loss.
+     */
+    maximize = false,
   ) {
-    super(params, lr);
+    super(params, lr, { maximize });
     if (this.paramGroups.length !== 1) {
       throw new RuntimeError("LBFGS takes a single parameter group.");
     }
@@ -1914,8 +1919,15 @@ export class LBFGS extends Optimizer {
 
   /** Sees the parameters' gradients **joined into one row.** A missing one is 0. */
   private flatGrad(): Tensor {
-    return Tensor.cat(
+    const flat = Tensor.cat(
       this.params.map((p) => (p.grad ?? Tensor.zeros(p.shape)).reshape([p.size])), 0);
+    return this.maximize ? flat.neg() : flat;
+  }
+
+  /** The loss as the minimiser reads it — negated under `maximize`. */
+  private async objective(loss: Tensor): Promise<number> {
+    const value = await loss.item();
+    return this.maximize ? -value : value;
   }
 
   /** Cuts a one-row direction into the parameters' shapes and adds. */
@@ -1953,7 +1965,7 @@ export class LBFGS extends Optimizer {
   ): Promise<{ loss: number; grad: Tensor }> {
     this.setParam(x);
     this.addStep(t, d);
-    const loss = await closure().item();
+    const loss = await this.objective(closure());
     const grad = keepAlive(this.flatGrad());
     this.setParam(x);
     return { loss, grad };
@@ -1971,7 +1983,7 @@ export class LBFGS extends Optimizer {
         "It re-evaluates the loss several times within a single step.");
     }
     const orig = closure();
-    let loss = await orig.item();
+    let loss = await this.objective(orig);
     let evals = 1;
     let flat = this.flatGrad();
     if (await flat.abs().max(0).values.item() <= this.toleranceGrad) return orig;
@@ -2056,7 +2068,7 @@ export class LBFGS extends Optimizer {
         this.addStep(this.t, this.d ?? flat);
         if (iter !== this.maxIter) {
           // Nothing is measured again on the last iteration — as in torch.
-          loss = await closure().item();
+          loss = await this.objective(closure());
           flat = this.flatGrad();
           optCond = await flat.abs().max(0).values.item() <= this.toleranceGrad;
           lsEvals = 1;

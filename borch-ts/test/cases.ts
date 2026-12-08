@@ -481,6 +481,20 @@ function gradOf(leaf: Tensor, name: string): Tensor {
   return g;
 }
 
+/**
+ * The class name of what `call` throws — the answer the Python cases give for a name
+ * torch keeps and refuses (`_refused` in `tests/cases.py`). A call that does not throw
+ * answers a string no exception class has, so the case fails as it should.
+ */
+async function refusedName(call: () => Promise<unknown>): Promise<string> {
+  try {
+    await call();
+  } catch (e) {
+    return (e as Error).name;
+  }
+  return "(accepted)";
+}
+
 export function cases(inputs: Inputs): Map<string, Case> {
   const out = new Map<string, Case>();
   const w = () => Tensor.from(weights);
@@ -957,7 +971,8 @@ function addArgs(out: Map<string, Case>): void {
     out.set(`${P}div(실수, ${mode})`, () => A().div(B(), mode));
   }
   for (const p of [1, 3]) out.set(`${P}dist(p=${p})`, () => A().dist(B(), p));
-  out.set(`${P}cholesky(upper)`, async () => spd().cholesky(true));
+  // torch 2.14 removed `Tensor.cholesky`; the case answers with the exception's class.
+  out.set(`${P}cholesky(upper)`, async () => refusedName(() => spd().cholesky(true)));
   out.set(`${P}diag(diagonal=1)`, () => grid3().diag(1));
   out.set(`${P}diag(diagonal=-1)`, () => grid3().diag(-1));
   out.set(`${P}diagflat(offset=1)`, () => A().diagflat(1));
@@ -1265,13 +1280,17 @@ function addFft(out: Map<string, Case>): void {
     return "안 던졌다";
   });
 
+  // **The kind is read now, not assumed.** Every refusal here was a `RuntimeError` in torch
+  // and this answered that name for anything thrown; torch 2.15 made `rfft` of a complex
+  // input a `TypeError`, which borch.ts throws too. A `TypeError` answers its own name;
+  // the rest keep the old answer, since borch.ts throws some of them as a plain `Error`.
   const refuses = (name: string, body: () => unknown): void => {
     out.set(`${P}${name}`, () => {
       try {
         body();
         return "예외가 안 났다";
-      } catch {
-        return "RuntimeError";
+      } catch (e) {
+        return e instanceof TypeError ? "TypeError" : "RuntimeError";
       }
     });
   };
@@ -7463,7 +7482,8 @@ function addOpt(out: Map<string, Case>, inp: Inputs): void {
   // A quadratic with a different curvature per coordinate — the shape a quasi-Newton
   // method wins on, and the history actually fills.
   const curve = () => Tensor.from([1, 4, 9], [3]);
-  const lbfgsReal = (steps: number, make: (ps: Tensor[]) => optim.LBFGS) => async () => {
+  const lbfgsReal = (steps: number, make: (ps: Tensor[]) => optim.LBFGS,
+                     negate = false) => async () => {
     const p = start();
     const w = curve();
     const opt = make([p]);
@@ -7471,7 +7491,8 @@ function addOpt(out: Map<string, Case>, inp: Inputs): void {
     for (let i = 0; i < steps; i++) {
       await opt.step(() => {
         p.grad = null;
-        const out = p.mul(p).mul(w).sum();
+        const sum = p.mul(p).mul(w).sum();
+        const out = negate ? sum.neg() : sum;
         out.backward();
         return out;
       });
@@ -7480,6 +7501,9 @@ function addOpt(out: Map<string, Case>, inp: Inputs): void {
     return Tensor.stack(seen);
   };
   out.set("opt::LBFGS/진짜 기울기", lbfgsReal(3, (ps) => new optim.LBFGS(ps, 0.1)));
+  // `maximize` (torch 2.15) on the negated objective — the same trajectory as above.
+  out.set("opt::LBFGS/maximize", lbfgsReal(3,
+    (ps) => new optim.LBFGS(ps, 0.1, 20, null, 1e-7, 1e-9, 100, null, true), true));
   out.set("opt::LBFGS/이력이 밀려난다",
     lbfgsReal(2, (ps) => new optim.LBFGS(ps, 0.5, 8, null, 1e-7, 1e-9, 2)));
   out.set("opt::LBFGS/문턱 근처에서 멈춘다",
@@ -9381,12 +9405,12 @@ function addRecent(out: Map<string, Case>): void {
   const rhs32 = (): Tensor => Tensor.from([1, 2, 3, 1, 2, 4], [3, 2]);
   for (const upper of [false, true]) {
     out.set(`toplin::cholesky_solve(upper=${upper ? "True" : "False"})`, async () => {
-      const low = await spd().cholesky();
+      const low = await spd().linalgCholesky();
       return rhs32().choleskySolve(upper ? low.transpose() : low, upper);
     });
     out.set(`toplin::cholesky_inverse(upper=${upper ? "True" : "False"})`,
       async () => {
-        const low = await spd().cholesky();
+        const low = await spd().linalgCholesky();
         return (upper ? low.transpose() : low).choleskyInverse(upper);
       });
   }
@@ -10134,17 +10158,17 @@ function addLinalg(out: Map<string, Case>): void {
     ["pinverse", async () => mat().pinverse()],
     ["matrix_power", async () => mat().matrixPower(3)],
     ["matrix_power(음수)", async () => mat().inverse()],
-    ["cholesky", async () => sym().cholesky()],
+    ["cholesky", async () => sym().linalgCholesky()],
     ["solve", async () => mat().solve(vec())],
     ["matrix_rank", async () => mat().matrixRank()],
     ["lstsq", async () => mat().lstsq(vec())],
     ["eigh/고윳값", async () => (await sym().eigh()).values],
     ["linalg.det", async () => mat().det()],
     ["linalg.inv", async () => mat().inverse()],
-    ["qr/R", async () => (await mat().qr()).r],
+    ["qr/R", async () => (await mat().linalgQr()).r],
     // **The sign convention differs per implementation.** Flipping a column's sign is the
     // same decomposition, so it is asked about in absolute value.
-    ["qr/|Q|", async () => (await mat().qr()).q.abs()],
+    ["qr/|Q|", async () => (await mat().linalgQr()).q.abs()],
     ["svd/|U|", async () => (await mat().linalgSvd()).u.abs()],
     ["svd/S", async () => (await mat().linalgSvd()).s],
     ["svd/|Vh|", async () => (await mat().linalgSvd()).vt.abs()],
@@ -10156,7 +10180,7 @@ function addLinalg(out: Map<string, Case>): void {
     ["logdet", sym, async (x) => x.logdet()],
     ["slogdet", mat, async (x) => (await x.slogdet()).logabs],
     ["inverse", mat, async (x) => x.inverse()],
-    ["cholesky", sym, async (x) => x.cholesky()],
+    ["cholesky", sym, async (x) => x.linalgCholesky()],
     ["matrix_power", mat, async (x) => x.matrixPower(3)],
   ];
   for (const [name, src, fn] of grads) {
@@ -10313,12 +10337,12 @@ function addLinalgStruct(out: Map<string, Case>): void {
     ["batch::inv", async () => bat().inverse()],
     ["batch::solve(벡터)", async () => bat().solve(vecB())],
     ["batch::solve(행렬)", async () => bat().solve(rhsB())],
-    ["batch::cholesky", async () => sym().cholesky()],
+    ["batch::cholesky", async () => sym().linalgCholesky()],
     ["batch::slogdet/부호", async () => (await bat().slogdet()).sign],
     ["batch::slogdet/로그", async () => (await bat().slogdet()).logabs],
     ["batch::matrix_rank", async () => bat().matrixRank()],
     ["batch::matrix_power", async () => bat().matrixPower(3)],
-    ["batch::qr/R", async () => (await bat().qr()).r],
+    ["batch::qr/R", async () => (await bat().linalgQr()).r],
     ["batch::svd/S", async () => (await bat().linalgSvd()).s],
     ["batch::eigh/값", async () => (await sym().eigh()).values],
     ["batch::pinv", async () => bat().pinverse()],
@@ -10330,12 +10354,11 @@ function addLinalgStruct(out: Map<string, Case>): void {
     ["3x3::inv", async () => sym3().inverse()],
 
     // ── Rectangles ────────────────────────────────────────────────────
-    ["rect::qr/R", async () => (await rect().qr()).r],
-    ["rect::qr/|Q|", async () => (await rect().qr()).q.abs()],
-    // `qr(false)` is `some=False`, which is `linalg.qr(mode="complete")` — the Python
-    // side of this case asks through that other door. Two spellings, one answer, and
-    // the golden holds the answer, so it is the place that would catch them parting.
-    ["rect::qr(complete)/|Q|", async () => (await rect().qr(false)).q.abs()],
+    ["rect::qr/R", async () => (await rect().linalgQr()).r],
+    ["rect::qr/|Q|", async () => (await rect().linalgQr()).q.abs()],
+    // `linalg.qr(mode="complete")`. This was `qr(false)` — `some=False` — until torch 2.14
+    // removed `Tensor.qr`; the Python side asks through `linalg.qr` too.
+    ["rect::qr(complete)/|Q|", async () => (await rect().linalgQr("complete")).q.abs()],
     ["rect::svd/S", async () => (await rect().linalgSvd()).s],
     ["rect::svd/|U|", async () => (await rect().linalgSvd()).u.abs()],
     ["rect::svd(축소)/|U|", async () => (await rect().linalgSvd(false)).u.abs()],
@@ -10348,8 +10371,8 @@ function addLinalgStruct(out: Map<string, Case>): void {
     // fill those slots and the binding joins the two.
     ["name::slogdet.sign", async () => (await bat().slogdet()).sign],
     ["name::slogdet.logabsdet", async () => (await bat().slogdet()).logabs],
-    ["name::qr.R", async () => (await rect().qr()).r],
-    ["name::qr.|Q|", async () => (await rect().qr()).q.abs()],
+    ["name::qr.R", async () => (await rect().linalgQr()).r],
+    ["name::qr.|Q|", async () => (await rect().linalgQr()).q.abs()],
     ["name::svd.S", async () => (await rect().linalgSvd()).s],
     ["name::svd.|Vh|", async () => (await rect().linalgSvd()).vt.abs()],
     ["name::eigh.eigenvalues", async () => (await sym3().eigh()).values],
@@ -10454,10 +10477,10 @@ function addLinalgStruct(out: Map<string, Case>): void {
     ["logdet", sym, async (x) => x.logdet()],
     ["slogdet", bat, async (x) => (await x.slogdet()).logabs],
     ["inv", bat, async (x) => x.inverse()],
-    ["cholesky", sym, async (x) => x.cholesky()],
+    ["cholesky", sym, async (x) => x.linalgCholesky()],
     ["matrix_power", bat, async (x) => x.matrixPower(3)],
     ["3x3/inv", sym3, async (x) => x.inverse()],
-    ["3x3/cholesky", sym3, async (x) => x.cholesky()],
+    ["3x3/cholesky", sym3, async (x) => x.linalgCholesky()],
   ];
   for (const [name, src, fn] of grads) {
     out.set(`linalg::batch::grad::${name}`, async () => {
@@ -10944,10 +10967,10 @@ function addLinalgGrads(out: Map<string, Case>): void {
     // independent of that. The reason is written in the Python side's comment.
     ["eigh/벡터²", "sym", async (x) => (await x.eigh()).vectors.square()],
     ["eigh/벡터²(3x3)", "sym3", async (x) => (await x.eigh()).vectors.square()],
-    ["qr/R", "mat", async (x) => (await x.qr()).r],
-    ["qr/Q", "mat", async (x) => (await x.qr()).q],
-    ["qr/R(직사각)", "rect", async (x) => (await x.qr()).r],
-    ["qr/Q(직사각)", "rect", async (x) => (await x.qr()).q],
+    ["qr/R", "mat", async (x) => (await x.linalgQr()).r],
+    ["qr/Q", "mat", async (x) => (await x.linalgQr()).q],
+    ["qr/R(직사각)", "rect", async (x) => (await x.linalgQr()).r],
+    ["qr/Q(직사각)", "rect", async (x) => (await x.linalgQr()).q],
     ["pinv", "mat", async (x) => x.pinverse()],
     // **The rectangle is the real test.** On a square an omitted term becomes 0 and does
     // not show.
@@ -11369,9 +11392,9 @@ function addInplace(out: Map<string, Case>): void {
   // The four needing a read back are separate — that side is asynchronous.
   out.set("method2::inverse", async () => m2a().inverse());
   out.set("method2::pinverse", async () => m2a().pinverse());
-  out.set("method2::qr", async () => (await m2a().qr()).r);
+  out.set("method2::qr", async () => refusedName(() => m2a().qr()));
   out.set("method2::svd", async () => (await m2a().linalgSvd()).s);
-  out.set("method2::cholesky", async () => m2sym().cholesky());
+  out.set("method2::cholesky", async () => refusedName(() => m2sym().cholesky()));
   out.set("method2::slogdet", async () => (await m2a().slogdet()).logabs);
   out.set("method2::det", async () => m2a().det());
   out.set("method2::logdet", async () => m2sym().logdet());
@@ -11826,6 +11849,9 @@ function addGrad(out: Map<string, Case>, inp: Inputs): void {
   // The axis-less forms are built by the binding, so those two cases are answered by the
   // core and the binding alone.
   const tied = () => Tensor.from([3, 5, 5, 1, 5], [5], { requiresGrad: true });
+  // `quantile` over ties is torch 2.15's selection algorithm showing (see
+  // `tests/cases.py`), so its cases ask on distinct values.
+  const distinct = () => Tensor.from([3, 5, 4.5, 1, 6], [5], { requiresGrad: true });
   const fold = (name: string, fn: (x: Tensor) => Tensor) => {
     out.set(`grad::접힘::${name}`, () => {
       const x = tied();
@@ -11879,8 +11905,8 @@ function addGrad(out: Map<string, Case>, inp: Inputs): void {
   });
   fold("kthvalue(2)", (x) => x.kthvalue(2).values);
   for (const [tag, q, src] of [
-    ["quantile(0.5) 정확히 맞음", 0.5, tied],
-    ["quantile(0.3) 보간", 0.3, tied],
+    ["quantile(0.5) 정확히 맞음", 0.5, distinct],
+    ["quantile(0.3) 보간", 0.3, distinct],
     ["quantile(0.5) 짝수는 둘로", 0.5, even],
     ["quantile(0.75) 짝수", 0.75, even],
   ] as [string, number, () => Tensor][]) {
@@ -11895,7 +11921,7 @@ function addGrad(out: Map<string, Case>, inp: Inputs): void {
   // or the forward stops interpolating while the backward goes on doing it.
   for (const how of ["lower", "higher", "midpoint", "nearest"]) {
     out.set(`grad::접힘::quantile(0.3, ${how})`, async () => {
-      const x = tied();
+      const x = distinct();
       return back(x, await x.quantile(0.3, null, false, how),
         `quantile(0.3, ${how})`);
     });
@@ -12085,7 +12111,7 @@ function addFlow(out: Map<string, Case>): void {
     ["det", sym, async (x) => x.det()],
     ["logdet", sym, async (x) => x.logdet()],
     ["inverse", sym, async (x) => x.inverse()],
-    ["cholesky", sym, async (x) => x.cholesky()],
+    ["cholesky", sym, async (x) => x.linalgCholesky()],
   ];
   for (const [name, leaf, fn] of slow) {
     out.set(`flow::${name}`, async () => asksSlow(leaf(), fn));

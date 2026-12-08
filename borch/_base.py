@@ -108,7 +108,7 @@ def _arith_in(data):
     return data.astype(_np.int64) if data.dtype.kind == "b" else data
 
 
-def _needs_float(data, said: str, torch_phrase: str):
+def _needs_float(data, said: str, torch_phrase: str, kind=RuntimeError):
     """**We stop where torch stops.**
 
     Mean, variance and norm are division and square roots, so the answer does not
@@ -121,7 +121,7 @@ def _needs_float(data, said: str, torch_phrase: str):
     here, which functions live under this rule reads as a list.
     """
     if data.dtype.kind not in "fc":
-        raise RuntimeError(_like_torch(said, torch_phrase))
+        raise kind(_like_torch(said, torch_phrase))
 
 
 def _refuses_bool(data, said: str, torch_phrase: str, kind=RuntimeError):
