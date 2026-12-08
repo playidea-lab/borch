@@ -64,6 +64,15 @@ def main(argv):
         url += "&data=/" + os.path.relpath(data, ROOT)
     profile = tempfile.mkdtemp(prefix="borch-refine-py-")
     channel = os.environ.get("BORCH_CHROME_CHANNEL") or None
+    # **The verdict is reached before the browser is closed, and the teardown has a clock.**
+    # On Chrome 159 (Playwright 1.65.3) this page's `context.close()` does not return: the
+    # browser exits 0 and Playwright never hears it. The run had finished and been read 19 s
+    # in, and the nightly logged a hang and no numbers — every line of the verdict used to
+    # come after the close. Measured 2026-12-08: 3 of 3 runs completed on 159 with the close
+    # left out, and every run that closed hung. The clock covers the close and the driver's
+    # stop after it, on the failure paths too (a verdict of 1 there).
+    verdict = {"rc": 1}
+    clock = None
     try:
         with sync_playwright() as pw:
             context = pw.chromium.launch_persistent_context(profile, headless=not headed, channel=channel, args=list(FLAGS), timeout=60_000)
@@ -73,36 +82,33 @@ def main(argv):
                 page.goto(url, wait_until="load")
                 page.wait_for_function("window.__refinePy !== undefined", timeout=GIVE_UP_MS, polling=500)
                 got = page.evaluate("window.__refinePy")
-            except BaseException:
+                verdict["rc"] = _report(got, wheel, data, folds, k)
+            finally:
+                clock = _leave_after(CLOSE_GRACE_S, verdict, shutdown)
                 context.close()
-                raise
-            # **The verdict is reached before the browser is closed, and the close has a clock.**
-            # On Chrome 159 (Playwright 1.65.3) this page's `context.close()` does not return:
-            # the browser exits 0 and Playwright never hears it. The run had finished and been
-            # read 19 s in, and the nightly logged a hang and no numbers for weeks — every line
-            # below used to come after the close. Measured 2026-12-08: 3 of 3 runs completed on
-            # 159 with the close left out, and every run that closed hung.
-            rc = _report(got, wheel, data, folds, k)
-            _close_within(context, CLOSE_GRACE_S, rc)
     finally:
+        if clock is not None:
+            clock.cancel()
         shutdown()
-    return rc
+    return verdict["rc"]
 
 
-def _close_within(context, seconds, rc):
-    """Closes the browser; if that has not returned in `seconds`, leaves with `rc` already decided."""
+def _leave_after(seconds, verdict, shutdown):
+    """Starts a clock on the teardown: if it is still running in `seconds`, leaves with the verdict.
+
+    `os._exit` skips the remaining teardown on purpose — that teardown is what hung. The
+    server is shut first; the probe lock is an `flock`, which the exit releases.
+    """
     def give_up():
-        print(f"(the browser did not close in {seconds} s — leaving with the verdict above, {rc})",
-              file=sys.stderr, flush=True)
+        print(f"(the browser did not close in {seconds} s — leaving with the verdict above, "
+              f"{verdict['rc']})", file=sys.stderr, flush=True)
         sys.stdout.flush()
-        os._exit(rc)
+        shutdown()
+        os._exit(verdict["rc"])
     timer = threading.Timer(seconds, give_up)
     timer.daemon = True
     timer.start()
-    try:
-        context.close()
-    finally:
-        timer.cancel()
+    return timer
 
 
 def _report(got, wheel, data, folds, k):
