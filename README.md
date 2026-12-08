@@ -6,6 +6,11 @@ arithmetic — a numpy core (`import borch as torch`), a TypeScript runtime on W
 (`borch-ts`), and a Python binding over that runtime for Pyodide (`borch_webgpu`) — held
 to PyTorch's values, errors and printed form within the range a curriculum uses.
 
+**Try it — nothing to install:** https://playidea-lab.github.io/borch/site/ — the playground
+trains on your GPU, and the [notebook](https://playidea-lab.github.io/borch/site/notebook.html)
+starts training about six seconds after it opens. Used it to teach, or couldn't?
+[Tell us](https://github.com/playidea-lab/borch/issues/new/choose).
+
 Measured on the same page as the others, same GPU, the adapter beside every number
 (2026-09-22, `apple / metal-3`, borch-ts 0.6.0 as published; the full tables, three
 adapters and the losing rows are on the [Compare page](https://playidea-lab.github.io/borch/site/compare.html)):

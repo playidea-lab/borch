@@ -1,0 +1,33 @@
+name: Something is wrong
+description: A value, an error or a page that does not do what real PyTorch (or the page) says it should.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      description: If real PyTorch gives a different value or error for the same code, paste both.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Code or steps to reproduce
+      render: python
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and OS
+      placeholder: Chrome 156 on macOS 15
+    validations:
+      required: true
+  - type: input
+    id: adapter
+    attributes:
+      label: GPU adapter
+      description: The badge on the playground shows it (for example `apple / metal-3`). Write "none" if the page fell back to the cpu device.
+    validations:
+      required: true
