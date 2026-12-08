@@ -666,7 +666,15 @@ SHORTER = {
 #
 # Ten divergences came out of those thirty-five, five `shifted` and five `unaligned`,
 # each named on its row in the two tables above.
-UNREADABLE_IN_TORCH = 23
+#
+# **23 → 16, and the authority this time is CPython, not torch.** Python 3.14's
+# `inspect.signature` reads the `__text_signature__` of a C method that takes only
+# `self`, and seven `Tensor` rows were exactly that: `arccosh_`, `detach`, `detach_`,
+# `is_distributed`, `is_nonzero`, `relu`, `relu_`. All seven landed in `agree`, and no
+# row anywhere moved the other way. Measured on torch 2.13.0 under 3.12 (23) and 3.14
+# (16) side by side — **the count is the interpreter's**, so the CI pins 3.14 and a
+# run on 3.12 reads 23 here.
+UNREADABLE_IN_TORCH = 16
 
 # **How many rows each namespace actually gets judged on, out of how many are filed.**
 # The measurement's docstring prints this table as prose, and prose goes stale in
@@ -768,7 +776,13 @@ JUDGED = {
     # a closure that calls the method, and `_forwards` had a bag to copy from. It
     # reads `Tensor.transpose(dim0, dim1)` now, one attribute away and fully spelled
     # the whole time.
-    "Tensor": (471, 510),
+    #
+    # **471 → 478 under Python 3.14** — the seven `self`-only C methods named beside
+    # `UNREADABLE_IN_TORCH`, which 3.14's `inspect` reads and 3.12's does not. All seven
+    # agree. The same run turned a few dozen `prose agree` rows into plain `agree`
+    # (`abs`, `sin`, `det`, …): a judgment that was already there, now on a signature
+    # instead of a docstring, so the ratio does not move for them.
+    "Tensor": (478, 510),
     # 119 → 132. Thirteen loss constructors left the uncomparable bucket when they
     # stopped being `(*args, reduction='mean', **kw)` and grew torch's own parameter
     # list, and all thirteen landed in `agree`. **The ratio moving upward is what a
