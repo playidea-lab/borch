@@ -25,6 +25,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import threading
 
 from first_run import FLAGS, ROOT, serve
 from wheel_probe import wheel_is_stale
@@ -32,6 +33,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from launch import _headed, refuse_if_software  # noqa: E402
 
 GIVE_UP_MS = 20 * 60 * 1000
+CLOSE_GRACE_S = 30   # a close that returns at all does so in well under a second
 PAPER = {"baseline": 49.51, "k_nearest": 40.53, "oracle": 39.38}   # r-data-efficient, TokenHMR, 24 folds
 
 
@@ -71,10 +73,40 @@ def main(argv):
                 page.goto(url, wait_until="load")
                 page.wait_for_function("window.__refinePy !== undefined", timeout=GIVE_UP_MS, polling=500)
                 got = page.evaluate("window.__refinePy")
-            finally:
+            except BaseException:
                 context.close()
+                raise
+            # **The verdict is reached before the browser is closed, and the close has a clock.**
+            # On Chrome 159 (Playwright 1.65.3) this page's `context.close()` does not return:
+            # the browser exits 0 and Playwright never hears it. The run had finished and been
+            # read 19 s in, and the nightly logged a hang and no numbers for weeks — every line
+            # below used to come after the close. Measured 2026-12-08: 3 of 3 runs completed on
+            # 159 with the close left out, and every run that closed hung.
+            rc = _report(got, wheel, data, folds, k)
+            _close_within(context, CLOSE_GRACE_S, rc)
     finally:
         shutdown()
+    return rc
+
+
+def _close_within(context, seconds, rc):
+    """Closes the browser; if that has not returned in `seconds`, leaves with `rc` already decided."""
+    def give_up():
+        print(f"(the browser did not close in {seconds} s — leaving with the verdict above, {rc})",
+              file=sys.stderr, flush=True)
+        sys.stdout.flush()
+        os._exit(rc)
+    timer = threading.Timer(seconds, give_up)
+    timer.daemon = True
+    timer.start()
+    try:
+        context.close()
+    finally:
+        timer.cancel()
+
+
+def _report(got, wheel, data, folds, k):
+    """Prints what the page returned and judges it. Returns the exit code."""
     print(f"wheel: {wheel} · data: {data or 'synthetic'} · folds {folds} · k {k}")
     print(got["text"])
     if got.get("error"):
