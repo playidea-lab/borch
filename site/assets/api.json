@@ -2,9 +2,9 @@
  "source": "borch-ts/dist/src/*.d.ts",
  "note": "The descriptions are the source's own TSDoc; fix them in the source. The Korean lives in site/api_ko.json and says so when its source has moved.",
  "korean": {
-  "done": 791,
+  "done": 793,
   "stale": 0,
-  "missing": 648
+  "missing": 649
  },
  "modules": [
   {
@@ -1821,12 +1821,12 @@
       {
        "name": "clamp",
        "signature": "clamp(min: number, max: number): Tensor",
-       "doc": "Cuts above and below.\n\n**It must not be laid on top of `maximum` and `minimum`.** Those two\nsplit the gradient in half at a tie (torch does), while `clamp` passes\nit whole at the boundary. Laid on top, the gradient halved exactly\nwhere `x` sat on the boundary.",
+       "doc": "Cuts above and below.\n\n**It must not be laid on top of `maximum` and `minimum`.** Those two\nsplit the gradient in half at a tie (torch does), while `clamp` does not\nsplit it. **A value exactly on a bound gets none since torch 2.15** (it was\npassed whole through 2.13) — measured on [0,1,2,3,4] clamped to [1,3]:\n[0,0,1,0,0], and each one-sided clamp the same way.",
        "section": {
         "ko": "Shape",
         "en": "Shape"
        },
-       "doc_ko": "위아래로 자른다.\n\n**`maximum`·`minimum` 위에 얹으면 안 된다.** 그 둘은 동점에서 기울기를 반씩\n나누는데(torch 가 그렇다) `clamp` 는 경계에서 온전히 흘린다. 얹어 두었더니\n`x` 가 정확히 경계에 앉은 자리에서만 기울기가 절반이 됐다."
+       "doc_ko": "위아래로 자른다.\n\n**`maximum`·`minimum` 위에 얹으면 안 된다.** 그 둘은 동점에서 기울기를 반씩 나누는데\n(torch 가 그렇다) `clamp` 는 나누지 않는다. **경계에 정확히 앉은 값은 torch 2.15 부터\n기울기를 받지 않는다** (2.13 까지는 온전히 받았다) — [0,1,2,3,4] 를 [1,3] 으로 자르면\n[0,0,1,0,0] 으로 측정됐고, 한쪽만 자르는 clamp 도 같다."
       },
       {
        "name": "powScalar",
@@ -3141,6 +3141,26 @@
       {
        "name": "cholesky",
        "signature": "cholesky(upper?: boolean): Promise<Tensor>",
+       "doc": "`Tensor.cholesky(upper)` — **removed in torch 2.14**, and refused here with torch's\nnotice. `linalg.cholesky` (or `linalgCholesky`) computes; `upper=True` is its `.mH`.",
+       "section": {
+        "ko": "Linear algebra",
+        "en": "Linear algebra"
+       },
+       "doc_ko": "`Tensor.cholesky(upper)` — **torch 2.14 에서 제거됐고**, 여기서도 torch 의 안내문 그대로\n거절한다. 계산은 `linalg.cholesky` (또는 `linalgCholesky`) 가 하고, `upper=True` 는 그 `.mH` 다."
+      },
+      {
+       "name": "qr",
+       "signature": "qr(some?: boolean): Promise<{ q: Tensor; r: Tensor; }>",
+       "doc": "`Tensor.qr(some)` — **removed in torch 2.14**, and refused here with torch's notice,\nwhich ends on the `mode` this call's `some` maps to. `linalg.qr` (or `linalgQr`)\ncomputes.",
+       "section": {
+        "ko": "Linear algebra",
+        "en": "Linear algebra"
+       },
+       "doc_ko": "`Tensor.qr(some)` — **torch 2.14 에서 제거됐고**, 여기서도 torch 의 안내문 그대로 거절한다.\n안내문의 끝은 이 호출의 `some` 이 대응하는 `mode` 를 말한다. 계산은 `linalg.qr`\n(또는 `linalgQr`) 가 한다."
+      },
+      {
+       "name": "linalgCholesky",
+       "signature": "linalgCholesky(upper?: boolean): Promise<Tensor>",
        "doc": "**Written with a flip.** `Lᵀ` is `L` transposed and transposition is\nalready differentiable, so the factorisation is not written twice — the\nsame formula in two copies eventually gets fixed in one of them.",
        "tags": [
         {
@@ -3148,6 +3168,7 @@
          "text": "upper true gives the upper triangle — `Lᵀ` instead of `L`."
         }
        ],
+       "torch": "linalg_cholesky",
        "section": {
         "ko": "Linear algebra",
         "en": "Linear algebra"
@@ -3187,9 +3208,10 @@
        "doc_ko": "`solve` 의 안 던지는 쪽."
       },
       {
-       "name": "qr",
-       "signature": "qr(some?: boolean): Promise<{ q: Tensor; r: Tensor; }>",
+       "name": "linalgQr",
+       "signature": "linalgQr(mode?: \"reduced\" | \"complete\"): Promise<{ q: Tensor; r: Tensor; }>",
        "doc": "QR factorisation. **`reduced` has a gradient.**\n\n    N = Qᵀ·Q̄ − R̄·Rᵀ\n    Ā = [Q̄ + Q·(tril(N − Nᵀ, −1) − N)]·R⁻ᵀ\n\nKeeping only the lower triangle is the whole of this derivation —\ndifferentiating `QᵀQ = I` makes `Qᵀ·dQ` antisymmetric, and the upper\nhalf is the lower half's mirror, so there is nothing separate to count.\n\n`complete` has leftover columns in `Q` and a different derivation. That\nside returns values only.",
+       "torch": "linalg_qr",
        "section": {
         "ko": "Linear algebra",
         "en": "Linear algebra"
@@ -7768,7 +7790,7 @@
      "doc_ko": "그래프 마디 하나를 밖에서 만든다. **커널을 다른 파일에 쓰는 자리를 위한 문이다.**\n\n`Tensor.make` 는 비공개다 — 이 클래스 안의 연산들이 쓰는 것이라 그게 맞다. 그런데\n`fft.ts` 처럼 **자기 커널을 가진 모듈**이 생기면 그 문이 필요해진다. 여기서 조건을\n다시 적는 대신(`gradMode` 검사와 `requiresGrad` 전파를 두 벌로 두면 언젠가 갈린다)\n같은 자리로 넘긴다."
     }
    ],
-   "count": 799,
+   "count": 801,
    "doc_ko": "`Tensor` — GPU 버퍼 하나와 모양, 그리고 테이프의 마디 하나.\n\n레이아웃은 **NCHW**, dtype 은 **float32 하나**다. 자매(`borch_webgpu`)가\nNHWC 를 들고 int64 를 float32 에 담은 것은 TF.js 의 제약을 피한 우회였고, 우리\n커널에는 그 제약이 없다. 흉내 내면 이유 없이 남의 우회를 물려받는다."
   },
   {
@@ -14493,8 +14515,8 @@
      "members": [
       {
        "name": "constructor",
-       "signature": "constructor(params: ParamsArg, lr?: number, maxIter?: number, maxEval?: number | null, toleranceGrad?: number, toleranceChange?: number, historySize?: number, lineSearchFn?: string | null)",
-       "doc": ""
+       "signature": "constructor(params: ParamsArg, lr?: number, maxIter?: number, maxEval?: number | null, toleranceGrad?: number, toleranceChange?: number, historySize?: number, lineSearchFn?: string | null, maximize?: boolean)",
+       "doc": "torch 2.15's keyword-only `maximize`: the joined gradient and every loss the\nmethod compares are negated; `step` still returns the closure's own loss."
       },
       {
        "name": "update",
@@ -25278,5 +25300,5 @@
    "doc_ko": "dtype 과 승격 규칙.\n\n## 저장은 float32 하나다\n\n`int64` 는 **이름표**다. WGSL 에 64비트 정수가 없으므로 진짜로 담을 방법이 없고,\n32비트 정수로 담으면 그건 `int64` 가 아니라 `int32` 다. 그래서 값은 float32 에\n두고 dtype 만 따로 든다 — 자매가 같은 선택을 했고, 자매 쪽 이유(TF.js 의 cast 가\n깨져서)와 달리 여기 이유는 표현할 수단 자체가 없다는 것이다.\n\n**대가를 적어둔다**: 2²⁴ 를 넘는 정수는 float32 에 정확히 안 담긴다. 색인이나\n개수로 쓰는 범위에서는 한참 아래지만, 큰 정수를 담으면 조용히 어긋난다.\n\n## 왜 범주로 가르는가\n\ntorch 는 `bool < 정수 < 실수` 로 범주를 두고 **그 안에서만** 올린다. numpy 규칙을\n물려받으면 `float32 + int64` 가 float64 가 되는데, 그러면 배우는 사람이 틀린 규칙을\n배운다. 여기 폭이 범주마다 하나뿐이라 규칙이 더 짧아진다."
   }
  ],
- "total": 3451
+ "total": 3453
 }
