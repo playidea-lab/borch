@@ -511,10 +511,11 @@ def positional(name, args, kw):
 
 # Ones that live **only in borch.ts's binary table.** They are not attached as
 # methods and are called as `x.binary("maximum", y)` — only the unary table
-# becomes methods automatically.
+# becomes methods automatically. **`heaviside` left the list**: borch.ts has the method,
+# and it refuses a complex input by name (torch 2.15) where `binary` could not.
 _BINARY_ONLY = frozenset((
     "maximum", "minimum", "atan2", "hypot", "copysign", "logaddexp",
-    "logaddexp2", "xlogy", "heaviside", "ldexp", "pow",
+    "logaddexp2", "xlogy", "ldexp", "pow",
     "eq", "ne", "lt", "le", "gt", "ge",
     "logical_and", "logical_or", "logical_xor",
     "bitwise_and", "bitwise_or", "bitwise_xor",
@@ -2222,6 +2223,13 @@ def norm(x, p=2, dim=None, keepdim=False, **kw):
     # believes it measured in double precision.
     if kw.get("dtype") is not None:
         x = wrap(x).to(_dtype_to_make(kw["dtype"]))
+    # **An integer or bool input is refused**, as torch refuses it (`NotImplementedError`
+    # since 2.15). The reductions below are built here and took it.
+    got = str(wrap(x).dtype).replace("torch.", "")
+    if got in ("int64", "bool"):
+        raise NotImplementedError(
+            "linalg.vector_norm: Expected a floating point or complex tensor as input. Got "
+            + ("Bool" if got == "bool" else "Long"))
     h = handle(x)
     rank = len(h.shape)
 
@@ -2857,7 +2865,8 @@ def imag(t):
     """The imaginary part. **torch itself refuses on a real tensor** (measured)
     — not a limit of ours."""
     if not _is_cplx(t):
-        raise RuntimeError(
+        # `TypeError` since torch 2.15 (it was `RuntimeError`); the words held.
+        raise TypeError(
             "imag is not implemented for tensors with non-complex dtypes.")
     return wrap(guarded(handle(t).imag))
 

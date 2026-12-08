@@ -3042,6 +3042,12 @@ export class Tensor implements Node<Tensor> {
    * values.
    */
   dist(other: Tensor, p = 2): Tensor {
+    // An integer input is refused, as torch refuses it (`NotImplementedError` since 2.15);
+    // the subtraction below computed it.
+    if (this.dtype === "int64" || this.dtype === "bool") {
+      throw new NotImplementedError(
+        `norm(): input dtype should be either floating point or complex. Got ${this.dtype} instead.`);
+    }
     const diff = this.sub(other);
     if (p === 2) return diff.square().sum().sqrt();
     if (p === 1) return diff.abs().sum();
@@ -3076,6 +3082,13 @@ export class Tensor implements Node<Tensor> {
             "a floating point or complex dtype");
       }
       return this.castFirst(dtype).nanmean(dim, keepdim).to(dtype);
+    }
+    // **An integer or bool input is refused**, as torch refuses it (`NotImplementedError`
+    // since 2.15). `nansum` below took it and the division answered a float.
+    if (this.dtype !== "float32" && !this.isComplex()) {
+      throw new NotImplementedError(
+        "nanmean(): expected input to have floating point or complex dtype but got " +
+          (this.dtype === "bool" ? "Bool" : "Long"));
     }
     const total = this.nansum(dim, keepdim);
     const present = this.unary("notNan");
@@ -3326,7 +3339,7 @@ export class Tensor implements Node<Tensor> {
     // **It stops where torch stops** (measured). A division or a square root has no
     // answer that fits an integer cell — promoted quietly to float the way numpy does,
     // that code then breaks on real torch.
-    this.needsFloat("variance is for floating point only", "std and var only support floating point and complex dtypes");
+    this.needsFloat("variance is for floating point only", "std and var only support floating point and complex dtypes", NotImplementedError);
     // **Detaching the mean leaves the gradient unchanged.** The share that passes
     // through the mean is proportional to Σ(x−m), and that sum is 0 by definition, so it
     // vanishes entirely. Left attached it becomes a computation where two large terms
@@ -3351,7 +3364,7 @@ export class Tensor implements Node<Tensor> {
     // **It stops where torch stops** (measured). A division or a square root has no
     // answer that fits an integer cell — promoted quietly to float the way numpy does,
     // that code then breaks on real torch.
-    this.needsFloat("std is for floating point only", "std and var only support floating point and complex dtypes");
+    this.needsFloat("std is for floating point only", "std and var only support floating point and complex dtypes", NotImplementedError);
     return this.variance(dim, correction, keepdim).sqrt();
   }
 
@@ -4635,7 +4648,7 @@ export class Tensor implements Node<Tensor> {
     // **It stops where torch stops** (measured). A division or a square root has no
     // answer that fits an integer cell — promoted quietly to float the way numpy does,
     // that code then breaks on real torch.
-    this.needsFloat("norm is for floating point only", "linalg.vector_norm: Expected a floating point or complex tensor as input");
+    this.needsFloat("norm is for floating point only", "linalg.vector_norm: Expected a floating point or complex tensor as input", NotImplementedError);
     // torch's order is `(p, dim, keepdim, dtype)` and this took nothing at all, so
     // every `x.norm(2, 1)` a reader transcribed was silently the norm over the whole
     // tensor. `p` reaches the same branches the core has: 1, 2, ±inf, 0, and the
@@ -4816,10 +4829,13 @@ export class Tensor implements Node<Tensor> {
    * **Where** the maximum or minimum is. On a tie, the first position.
    */
   argmax(dim = 0, keepdim = false): Tensor {
+    // A bool input is refused, as torch refuses it (`NotImplementedError` since 2.15).
+    if (this.dtype === "bool") throw new NotImplementedError("argmax(): does not support bool input");
     return this.liftAxis(this.argReduceOver("max", dim), dim, keepdim);
   }
 
   argmin(dim = 0, keepdim = false): Tensor {
+    if (this.dtype === "bool") throw new NotImplementedError("argmin(): does not support bool input");
     return this.liftAxis(this.argReduceOver("min", dim), dim, keepdim);
   }
 
@@ -9822,6 +9838,9 @@ fn gelu_tanh_grad(x: f32) -> f32 {
 
   /** `0` below zero, `values` **at** zero, `1` above. */
   heaviside(values: Tensor): Tensor {
+    if (this.isComplex() || values.isComplex()) {
+      throw new NotImplementedError("heaviside is not yet implemented for complex tensors.");
+    }
     return this.binary("heaviside", values);
   }
 
@@ -13169,7 +13188,7 @@ fn gelu_tanh_grad(x: f32) -> f32 {
    */
   viewAsReal(): Tensor {
     if (!this.isComplex()) {
-      throw new RuntimeError(
+      throw new TypeError(
         "view_as_real is for complex tensors only — this one is " +
           `torch.${this.dtype}.`,
       );
@@ -13206,8 +13225,9 @@ fn gelu_tanh_grad(x: f32) -> f32 {
 
   /** Demands a complex. Given a real, it says which name was wrong. */
   private needComplex(what: string): void {
+    // `TypeError` since torch 2.15 (it was `RuntimeError`).
     if (!this.isComplex()) {
-      throw new RuntimeError(
+      throw new TypeError(
         `${what} is for complex tensors only — this one is torch.${this.dtype}.`,
       );
     }
@@ -14292,9 +14312,29 @@ function quantileSeats(dim: number | null, keepdim: boolean): void {
 
 const eluWithAlpha = Tensor.prototype.elu;
 
+/**
+ * **The table unaries torch refuses for a dtype**, by name, with torch's words — measured on
+ * 2.15, where all of these are `NotImplementedError`. Without this a bool `neg` or `relu`
+ * computed (torch stops), and a complex `deg2rad` stopped as a `RuntimeError`.
+ */
+const UNARY_REFUSES: Readonly<Record<string, (t: Tensor) => string | null>> = {
+  neg: (t) => (t.dtype === "bool"
+    ? "Negation, the `-` operator, on a bool tensor is not supported. If you are trying " +
+      "to invert a mask, use the `~` or `logical_not()` operator instead." : null),
+  relu: (t) => (t.dtype === "bool" ? "Boolean inputs not supported for relu" : null),
+  deg2rad: (t) => (t.isComplex() ? "deg2rad is not supported for complex tensors." : null),
+  rad2deg: (t) => (t.isComplex() ? "rad2deg is not supported for complex tensors." : null),
+};
+
+function refuseUnary(t: Tensor, name: string): void {
+  const said = UNARY_REFUSES[name]?.(t);
+  if (said) throw new NotImplementedError(said);
+}
+
 for (const name of Object.keys(UNARY)) {
   Object.defineProperty(Tensor.prototype, name, {
     value: function (this: Tensor): Tensor {
+      refuseUnary(this, name);
       return this.unary(name);
     },
     writable: true,
@@ -14302,6 +14342,7 @@ for (const name of Object.keys(UNARY)) {
   });
   Object.defineProperty(Tensor.prototype, `${name}_`, {
     value: function (this: Tensor): Tensor {
+      refuseUnary(this, name);
       return this.inplaceUnary(name);
     },
     writable: true,

@@ -924,6 +924,33 @@ function addReduceDtype(out: Map<string, Case>): void {
   refuses("cumsum(→참거짓)은 거절", () => src("정수").cumsum(0, "bool"));
   refuses("cumprod(→참거짓)은 거절", () => src("정수").cumprod(0, "bool"));
 
+  // **The kind of a dtype refusal moved in torch 2.15** — see `tests/cases.py`, which asks
+  // the same names. The kind name is the answer; English names keep this file's Korean
+  // from growing.
+  {
+    const bools = (): Tensor => Tensor.from([1, 0, 0, 1], [2, 2], { dtype: "bool" });
+    const ints = (): Tensor => Tensor.from([1, 2, 3, 4], [2, 2], { dtype: "int64" });
+    const cplx = (): Tensor => Tensor.complex(Tensor.from([1, 2], [2]), Tensor.from([1, 0], [2]));
+    for (const [dt, make] of [["bool", bools], ["int64", ints]] as [string, () => Tensor][]) {
+      refuses(`nanmean(${dt}) refuses`, () => make().nanmean());
+      refuses(`norm(${dt}) refuses`, () => make().norm());
+      refuses(`std(${dt}) refuses`, () => make().std());
+      refuses(`var(${dt}) refuses`, () => make().var());
+      refuses(`std_mean(${dt}) refuses`, () => make().stdMean());
+      refuses(`var_mean(${dt}) refuses`, () => make().varMean());
+      refuses(`imag(${dt}) refuses`, () => make().imag());
+      refuses(`view_as_real(${dt}) refuses`, () => make().viewAsReal());
+    }
+    refuses("argmax(bool) refuses", () => bools().argmax());
+    refuses("argmin(bool) refuses", () => bools().argmin());
+    refuses("neg(bool) refuses", () => bools().neg());
+    refuses("relu_(bool) refuses", () => bools().relu_());
+    refuses("dist(int64) refuses", () => ints().dist(ints()));
+    refuses("deg2rad(complex) refuses", () => cplx().deg2rad());
+    refuses("rad2deg(complex) refuses", () => cplx().rad2deg());
+    refuses("heaviside(complex) refuses", () => cplx().heaviside(cplx()));
+  }
+
   // **`to` really changes the dtype.** For a long time it read the device string alone
   // and quietly discarded the dtype.
   out.set(`${P}to(float32) 의 형`, () => dtypeName(src("정수").to("float32").dtype));
