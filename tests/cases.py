@@ -2798,6 +2798,44 @@ def keepdim_cases(inp=None):
     refuses("dtype::cumprod(→참거짓)은 거절",
             lambda L: L.tensor(counts.copy()).cumprod(0, dtype=dt(L, "bool")))
 
+    # **The kind of a dtype refusal moved in torch 2.15** — most of the "this dtype is not
+    # supported" refusals went from `RuntimeError` to `NotImplementedError`, and the "this
+    # needs a complex tensor" ones to `TypeError`; the words held. Found by calling every
+    # name the core shares with torch on int64, bool and complex inputs under 2.13 and
+    # 2.15 side by side (2026-12-08): 148 calls changed kind, and these are the ones the
+    # core refused too, so only the kind was wrong. Named in English: the browser side
+    # writes the same names and keeps its Korean from growing.
+    bools = np.array([[True, False], [False, True]])
+    ints = np.array([[1, 2], [3, 4]], dtype=np.int64)
+    cplx = np.array([1 + 1j, 2 + 0j], dtype=np.complex64)
+    for _dt, _arr in (("bool", bools), ("int64", ints)):
+        for _name, _call in (
+                ("nanmean", lambda L, t: L.nanmean(t)),
+                ("norm", lambda L, t: L.norm(t)),
+                ("std", lambda L, t: L.std(t)),
+                ("var", lambda L, t: L.var(t)),
+                ("std_mean", lambda L, t: L.std_mean(t)),
+                ("var_mean", lambda L, t: L.var_mean(t)),
+                ("imag", lambda L, t: L.imag(t)),
+                ("view_as_real", lambda L, t: L.view_as_real(t))):
+            refuses(f"dtype::{_name}({_dt}) refuses",
+                    lambda L, c=_call, a=_arr: c(L, L.tensor(a.copy())))
+    for _name, _call in (
+            ("argmax", lambda L, t: L.argmax(t)),
+            ("argmin", lambda L, t: L.argmin(t)),
+            ("neg", lambda L, t: L.neg(t)),
+            ("relu_", lambda L, t: L.relu_(t))):
+        refuses(f"dtype::{_name}(bool) refuses",
+                lambda L, c=_call: c(L, L.tensor(bools.copy())))
+    refuses("dtype::dist(int64) refuses",
+            lambda L: L.dist(L.tensor(ints.copy()), L.tensor(ints.copy())))
+    for _name, _call in (
+            ("deg2rad", lambda L, t: L.deg2rad(t)),
+            ("rad2deg", lambda L, t: L.rad2deg(t)),
+            ("heaviside", lambda L, t: L.heaviside(t, t))):
+        refuses(f"dtype::{_name}(complex) refuses",
+                lambda L, c=_call: c(L, L.tensor(cplx.copy())))
+
     # **`to` really changes the type.** For a long time it looked only at the device string and
     # dropped the type quietly.
     add("dtype::to(float32) 의 형",

@@ -900,6 +900,13 @@ class Tensor:
                           "PowBackward0")
 
     def __neg__(self):
+        # **Refused by name on a bool tensor**, as torch does (`NotImplementedError` since
+        # 2.15); numpy's own `TypeError` about "numpy boolean negative" leaked here.
+        if self.data.dtype.kind == "b":
+            raise NotImplementedError(_like_torch(
+                "Negation (`-`) is not available on a bool tensor. Use `~` (not).",
+                "Negation, the `-` operator, on a bool tensor is not supported. If you are "
+                "trying to invert a mask, use the `~` or `logical_not()` operator instead."))
         return self._make(-self.data, (self,), lambda g: (-g,), "NegBackward0")
 
     def __mod__(self, o):
@@ -1541,12 +1548,12 @@ class Tensor:
 
     def argmax(self, dim=None, keepdim=False):
         _refuses_bool(self.data, "argmax does not take booleans.",
-                      "argmax(): does not support bool input")
+                      "argmax(): does not support bool input", kind=NotImplementedError)
         return Tensor(_keep(_np.argmax(self.data, axis=dim), self, dim, keepdim))
 
     def argmin(self, dim=None, keepdim=False):
         _refuses_bool(self.data, "argmin does not take booleans.",
-                      "argmin(): does not support bool input")
+                      "argmin(): does not support bool input", kind=NotImplementedError)
         return Tensor(_keep(_np.argmin(self.data, axis=dim), self, dim, keepdim))
 
     def var(self, dim=None, correction=1, keepdim=False, *, unbiased=None):
@@ -1571,7 +1578,8 @@ class Tensor:
             self.data,
             "Variance and standard deviation exist over the reals only. Call "
             "`.float()` first.",
-            "std and var only support floating point and complex dtypes")
+            "std and var only support floating point and complex dtypes",
+            kind=NotImplementedError)
         n = self.data.size if dim is None else self.data.shape[dim]
         mean = self.mean(dim=dim, keepdim=True) if dim is not None else self.mean()
         centered = self - mean

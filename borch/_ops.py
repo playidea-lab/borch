@@ -587,6 +587,12 @@ def relu(input, inplace=False):
 
 
 def _relu_body(t):
+    # **A bool input is refused, as torch refuses it** — `NotImplementedError` since 2.15
+    # (`RuntimeError` before). numpy's `maximum(bool, 0)` answered an int64 here, so
+    # `relu` computed where torch stops and `relu_` stopped for the wrong reason.
+    if t.data.dtype.kind == "b":
+        raise NotImplementedError(_like_torch(
+            "relu does not take booleans.", "Boolean inputs not supported for relu"))
     return t._make(_np.maximum(t.data, 0), (t,), lambda g: (g * (t.data > 0),), "ReluBackward0")
 
 
@@ -2760,7 +2766,24 @@ expm1 = _unary("Expm1", _np.expm1, lambda x, o: o + 1.0)
 log1p = _unary("Log1p", _np.log1p, lambda x, o: 1.0 / (1 + x))
 exp2 = _unary("Exp2", _np.exp2, lambda x, o: o * _np.log(2))
 deg2rad = _unary("Deg2rad", _np.deg2rad, lambda x, o: _np.float32(_np.pi / 180))
+
+
+def _refuse_complex(fn, name, phrase):
+    """numpy's own `TypeError` leaked through `deg2rad`/`rad2deg` on a complex input;
+    torch refuses by name with a `NotImplementedError` (2.15, measured)."""
+    def guarded(input, *args, **kw):
+        if _is_complex(_wrap(input)):
+            raise NotImplementedError(_like_torch(f"{name} is for real tensors.", phrase))
+        return fn(input, *args, **kw)
+    guarded.__name__ = fn.__name__
+    guarded.__qualname__ = getattr(fn, "__qualname__", name)
+    guarded.__wrapped__ = fn
+    return guarded
+
+
+deg2rad = _refuse_complex(deg2rad, "deg2rad", "deg2rad is not supported for complex tensors.")
 rad2deg = _unary("Rad2deg", _np.rad2deg, lambda x, o: _np.float32(180 / _np.pi))
+rad2deg = _refuse_complex(rad2deg, "rad2deg", "rad2deg is not supported for complex tensors.")
 # The truncating ones — being steps they flow a 0 (`floor`'s reason above).
 trunc = _unary("Trunc", _np.trunc, _zero_grad)
 frac = _unary("Frac", lambda x: x - _np.trunc(x), lambda x, o: _np.ones_like(x))
@@ -2868,6 +2891,11 @@ def signbit(input):
 
 def heaviside(input, values):
     input, v = _wrap(input), _wrap(values)
+    # numpy's own `TypeError` leaked here; torch refuses by name (2.15, measured).
+    if _is_complex(input) or _is_complex(v):
+        raise NotImplementedError(_like_torch(
+            "heaviside is for real tensors.",
+            "heaviside is not yet implemented for complex tensors."))
     return Tensor(_np.heaviside(input.data, v.data))
 
 
@@ -5120,7 +5148,8 @@ def norm(input, p=2, dim=None, keepdim=False, dtype=None):  # noqa: A002
         input.data,
         "A norm exists over the reals only — a square root does not fit in an "
         "integer cell. Call `.float()` first.",
-        "linalg.vector_norm: Expected a floating point or complex tensor as input")
+        "linalg.vector_norm: Expected a floating point or complex tensor as input",
+        kind=NotImplementedError)
     # **`p` may be a word, and both were a `ValueError` from `float()`.**
     # `torch.norm(A, 'fro')` and `torch.norm(A, 'nuc')` are torch's own spellings —
     # the first is the elementwise 2-norm under another name (measured: `'fro'` on a
@@ -5251,7 +5280,8 @@ def nanmean(input, dim=None, keepdim=False, dtype=None):
     _needs_float(
         input.data,
         "nanmean exists over the reals only. Call `.float()` first.",
-        "nanmean(): expected input to have floating point or complex dtype")
+        "nanmean(): expected input to have floating point or complex dtype",
+        kind=NotImplementedError)
     clean, bad = _nan_mask(input)
     count = (~bad).sum(axis=dim, keepdims=keepdim)
     total = clean.sum(axis=dim, keepdims=keepdim)
@@ -13074,7 +13104,7 @@ def imag(input):
     """
     input = _wrap(input)
     if not _is_complex(input):
-        raise RuntimeError(_like_torch(
+        raise TypeError(_like_torch(
             "A real tensor has no imaginary part.",
             "imag is not implemented for tensors with non-complex dtypes."))
     return input._make(_np.imag(input.data).copy(), (input,),
@@ -13199,7 +13229,7 @@ def view_as_real(input):
     """
     input = _wrap(input)
     if not _is_complex(input):
-        raise RuntimeError(_like_torch(
+        raise TypeError(_like_torch(
             "Not available on a real tensor — complex only.",
             "view_as_real is only supported for complex tensors"))
     out = _np.stack([_np.real(input.data), _np.imag(input.data)], axis=-1)
