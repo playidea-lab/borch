@@ -505,7 +505,7 @@ export async function report(): Promise<Report> {
     ["any", ints.any().dtype, flags.any().dtype],
     ["all", ints.all().dtype, flags.all().dtype],
     ["countNonzero", ints.countNonzero().dtype, flags.countNonzero().dtype],
-    ["argmax", ints.argmax().dtype, flags.argmax().dtype],
+    ["argmax", ints.argmax().dtype, ints.argmin().dtype],
     ["logsumexp", ints.logsumexp(0).dtype, flags.logsumexp(0).dtype],
   ];
   const expected: Record<string, [DType, DType]> = {
@@ -522,6 +522,13 @@ export async function report(): Promise<Report> {
   });
   want("reduction dtypes match torch's table", wrong.length === 0,
     wrong.map(([n, i, b]) => `${n}: ${i}/${b}`).join(", ") || "11 of them");
+  // An index is not a value of the input, so bool has none to hand over: torch 2.15
+  // refuses `argmax`/`argmin` on bool (NotImplementedError — the kind is held by the golden
+  // cases). The row above asks argmax and argmin of int64 instead.
+  wantThrow("argmax refuses bool as torch does", "argmax(): does not support bool input",
+    () => flags.argmax());
+  wantThrow("argmin refuses bool as torch does", "argmin(): does not support bool input",
+    () => flags.argmin());
 
   // Whether accumulating and choosing **part** is asked separately. Should the table
   // above be wrong as a whole in one direction, this line survives it and keeps the rule
