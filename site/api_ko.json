@@ -1364,8 +1364,8 @@
     "src": "6ac590223c04"
   },
   "tensor/Tensor.cholesky": {
-    "ko": "**뒤집기로 짠다.** `Lᵀ` 는 `L` 의 전치이고 전치는 이미 미분되므로, 분해를 두 벌\n쓰지 않는다 — 같은 식을 두 벌로 두면 언젠가 한쪽만 고쳐진다.",
-    "src": "87a893c9d355"
+    "ko": "`Tensor.cholesky(upper)` — **torch 2.14 에서 제거됐고**, 여기서도 torch 의 안내문 그대로\n거절한다. 계산은 `linalg.cholesky` (또는 `linalgCholesky`) 가 하고, `upper=True` 는 그 `.mH` 다.",
+    "src": "dabd3d08db9a"
   },
   "tensor/Tensor.choleskyEx": {
     "ko": "`cholesky` 의 안 던지는 쪽.",
@@ -1380,8 +1380,8 @@
     "src": "aa03463e6833"
   },
   "tensor/Tensor.clamp": {
-    "ko": "위아래로 자른다.\n\n**`maximum`·`minimum` 위에 얹으면 안 된다.** 그 둘은 동점에서 기울기를 반씩\n나누는데(torch 가 그렇다) `clamp` 는 경계에서 온전히 흘린다. 얹어 두었더니\n`x` 가 정확히 경계에 앉은 자리에서만 기울기가 절반이 됐다.",
-    "src": "ffa93b2e4534"
+    "ko": "위아래로 자른다.\n\n**`maximum`·`minimum` 위에 얹으면 안 된다.** 그 둘은 동점에서 기울기를 반씩 나누는데\n(torch 가 그렇다) `clamp` 는 나누지 않는다. **경계에 정확히 앉은 값은 torch 2.15 부터\n기울기를 받지 않는다** (2.13 까지는 온전히 받았다) — [0,1,2,3,4] 를 [1,3] 으로 자르면\n[0,0,1,0,0] 으로 측정됐고, 한쪽만 자르는 clamp 도 같다.",
+    "src": "2a95e4461126"
   },
   "tensor/Tensor.clampMax": {
     "ko": "위로만 자른다. torch 의 `clamp(max=…)` 이다.",
@@ -2268,8 +2268,8 @@
     "src": "cd9c5c095bec"
   },
   "tensor/Tensor.qr": {
-    "ko": "QR 분해. **`reduced` 에는 기울기가 있다.**\n\n    N = Qᵀ·Q̄ − R̄·Rᵀ\n    Ā = [Q̄ + Q·(tril(N − Nᵀ, −1) − N)]·R⁻ᵀ\n\n아래 삼각만 남기는 자리가 이 유도의 전부다 — `QᵀQ = I` 를 미분하면 `Qᵀ·dQ` 가\n반대칭이 되고, 위쪽은 아래쪽의 거울이라 따로 셀 것이 없다.\n\n`complete` 는 `Q` 에 남는 열이 있어 유도가 다르다. 그쪽은 값만 낸다.",
-    "src": "b361e14e27b8"
+    "ko": "`Tensor.qr(some)` — **torch 2.14 에서 제거됐고**, 여기서도 torch 의 안내문 그대로 거절한다.\n안내문의 끝은 이 호출의 `some` 이 대응하는 `mode` 를 말한다. 계산은 `linalg.qr`\n(또는 `linalgQr`) 가 한다.",
+    "src": "3181a02c3630"
   },
   "tensor/Tensor.quantile": {
     "ko": "분위수. **선형 보간이다** — torch 의 기본이 그렇고, 가장 가까운 값을 고르는 것과\n다르다.",
@@ -3162,5 +3162,13 @@
   "tensor/Tensor.reseed": {
     "ko": "디바이스의 스트림을 다시 시드한다 — `manualSeed`가 부르는 것.",
     "src": "3e4a96d36b82"
+  },
+  "tensor/Tensor.linalgQr": {
+    "ko": "QR 분해. **`reduced` 에는 기울기가 있다.**\n\n    N = Qᵀ·Q̄ − R̄·Rᵀ\n    Ā = [Q̄ + Q·(tril(N − Nᵀ, −1) − N)]·R⁻ᵀ\n\n아래 삼각만 남기는 자리가 이 유도의 전부다 — `QᵀQ = I` 를 미분하면 `Qᵀ·dQ` 가\n반대칭이 되고, 위쪽은 아래쪽의 거울이라 따로 셀 것이 없다.\n\n`complete` 는 `Q` 에 남는 열이 있어 유도가 다르다. 그쪽은 값만 낸다.",
+    "src": "b361e14e27b8"
+  },
+  "tensor/Tensor.linalgCholesky": {
+    "ko": "**뒤집기로 짠다.** `Lᵀ` 는 `L` 의 전치이고 전치는 이미 미분되므로, 분해를 두 벌\n쓰지 않는다 — 같은 식을 두 벌로 두면 언젠가 한쪽만 고쳐진다.",
+    "src": "87a893c9d355"
   }
 }
