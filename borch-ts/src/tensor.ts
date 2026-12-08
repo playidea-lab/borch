@@ -3046,7 +3046,8 @@ export class Tensor implements Node<Tensor> {
     // the subtraction below computed it.
     if (this.dtype === "int64" || this.dtype === "bool") {
       throw new NotImplementedError(
-        `norm(): input dtype should be either floating point or complex. Got ${this.dtype} instead.`);
+        "norm(): input dtype should be either floating point or complex. Got " +
+          (this.dtype === "bool" ? "Bool" : "Long") + " instead.");
     }
     const diff = this.sub(other);
     if (p === 2) return diff.square().sum().sqrt();
@@ -3085,7 +3086,7 @@ export class Tensor implements Node<Tensor> {
     }
     // **An integer or bool input is refused**, as torch refuses it (`NotImplementedError`
     // since 2.15). `nansum` below took it and the division answered a float.
-    if (this.dtype !== "float32" && !this.isComplex()) {
+    if (this.dtype === "int64" || this.dtype === "bool") {
       throw new NotImplementedError(
         "nanmean(): expected input to have floating point or complex dtype but got " +
           (this.dtype === "bool" ? "Bool" : "Long"));
