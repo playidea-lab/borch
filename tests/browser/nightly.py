@@ -21,6 +21,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import time
 
 # **The checkout is wherever this file lives**, not a path written down — the second
 # machine (an RTX 5080 on Ubuntu, `/home/pi/borch-nv`) has it somewhere else, and one
@@ -218,7 +219,10 @@ def sh(argv, cwd, log):
     # off). `caffeinate -u` wakes the display and keeps it so for the command's life.
     if sys.platform == "darwin" and shutil.which("caffeinate"):
         argv = ["caffeinate", "-u", "-d", "-i", *argv]
-    log.write(f"\n$ {' '.join(argv)}\n")
+    # **The wall-clock time the row began.** Fifty logs held no clock, and two of the
+    # longest nights (2026-09-26, 947 minutes) passed every row — which one sat there
+    # could not be told afterwards.
+    log.write(f"\n$ [{datetime.datetime.now():%H:%M:%S}] {' '.join(argv)}\n")
     log.flush()
     # **Unbuffered, because stdout is a file here.** Python block-buffers a file, so a
     # probe's lines land only when it exits — and a probe that never exits leaves nothing.
@@ -230,6 +234,35 @@ def sh(argv, cwd, log):
                                + str(pathlib.Path.home() / ".local/bin") + ":"
                                + os.environ.get("PATH", "")})
     return done.returncode
+
+
+def took(seconds):
+    """`12m 03s` — minutes are not folded into hours, so a long night reads as one number."""
+    whole = int(seconds)
+    return f"{whole // 60}m {whole % 60:02d}s"
+
+
+def run_rows(checks, cwd, log):
+    """Run every row, timing each; returns the failed labels and `(label, seconds)` pairs.
+
+    The verdict line keeps its `== label: ok` start and gains `· 4m 12s`.
+    """
+    failed, timings = [], []
+    for label, argv in checks:
+        began = time.monotonic()
+        code = sh(argv, cwd, log)
+        seconds = time.monotonic() - began
+        timings.append((label, seconds))
+        log.write(f"\n== {label}: {'ok' if code == 0 else f'FAILED ({code})'} · {took(seconds)}\n")
+        if code:
+            failed.append(label)
+    return failed, timings
+
+
+def slowest(timings, count=5):
+    """The rows that took the night, longest first — one line above the summary."""
+    top = sorted(timings, key=lambda pair: pair[1], reverse=True)[:count]
+    return "slowest: " + " · ".join(f"{label} {took(seconds)}" for label, seconds in top)
 
 
 def prepare(log):
@@ -383,12 +416,9 @@ def main():
         if not browsers:
             log.write("\n** the browser could not be installed — every row that needs one is\n"
                       "   expected to fail below, and those failures are not about borch **\n")
-        failed = []
-        for label, argv in CHECKS:
-            code = sh(argv, WORKTREE, log)
-            log.write(f"\n== {label}: {'ok' if code == 0 else f'FAILED ({code})'}\n")
-            if code:
-                failed.append(label)
+        failed, timings = run_rows(CHECKS, WORKTREE, log)
+        # Above the summary, so the last line stays what `tail -1` has always read.
+        log.write(f"\n{slowest(timings)}\n")
         head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=WORKTREE,
                               capture_output=True, text=True).stdout.strip()
         log.write(f"\n{len(CHECKS) - len(failed)} of {len(CHECKS)} passed at {head}"
