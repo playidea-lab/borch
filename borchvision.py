@@ -7311,6 +7311,11 @@ class _CifarUnpickler(_pickle.Unpickler):
         ("numpy", "dtype"), ("numpy", "ndarray"), ("numpy", "uint8"),
         ("numpy.core.multiarray", "_reconstruct"),
         ("numpy._core.multiarray", "_reconstruct"),
+        # Python 3.14 pickles with protocol 5 by default, and numpy then writes an array as
+        # `_frombuffer(buf, dtype, shape, order)` instead of `_reconstruct`. It reads bytes
+        # into a typed array and nothing else — `frombuffer` refuses an object dtype.
+        ("numpy.core.numeric", "_frombuffer"),
+        ("numpy._core.numeric", "_frombuffer"),
     }
 
     def find_class(self, module, name):
