@@ -935,8 +935,12 @@ def grad_cases(inp=None):
     distinct = np.array([3.0, 5.0, 4.5, 1.0, 6.0], dtype=np.float32)
     folds("quantile(0.5) 정확히 맞음", lambda L, x: x.quantile(0.5), distinct)
     folds("quantile(0.3) 보간", lambda L, x: x.quantile(0.3), distinct)
-    folds("quantile(0.5) 짝수는 둘로", lambda L, x: x.quantile(0.5), even)
-    folds("quantile(0.75) 짝수", lambda L, x: x.quantile(0.75), even)
+    # Even length on distinct values too: [1,5,5,5] put the gradient on different slots
+    # under the same torch 2.15.0 on macOS and on Linux (measured in CI, 2026-12-08) —
+    # the tie placement is the platform's selection algorithm, not torch's rule.
+    even_distinct = np.array([1.0, 5.0, 4.0, 6.0], dtype=np.float32)
+    folds("quantile(0.5) 짝수는 둘로", lambda L, x: x.quantile(0.5), even_distinct)
+    folds("quantile(0.75) 짝수", lambda L, x: x.quantile(0.75), even_distinct)
     # **The four rules the default hides.** All four cases above pass no
     # `interpolation`, so they exercise `linear` alone — and `lower`, `higher`,
     # `midpoint` and `nearest` are different answers *and different gradients*: the
