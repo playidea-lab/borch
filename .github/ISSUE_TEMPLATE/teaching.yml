@@ -1,0 +1,39 @@
+name: Used it for teaching (or couldn't)
+description: You tried borch for a course, a workshop or a study group — tell us what happened, especially what stopped you.
+title: "[teaching] "
+labels: ["teaching"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. A "we couldn't use it because…" is as useful to us as a success — it is exactly what decides what gets built next.
+  - type: input
+    id: course
+    attributes:
+      label: Course or setting
+      description: A course name, a level (intro / intermediate), or just "self-study group of 8".
+    validations:
+      required: true
+  - type: dropdown
+    id: worked
+    attributes:
+      label: Did it work for you?
+      options:
+        - We used it in class
+        - I tried it and would use it
+        - I tried it and can't use it yet
+        - I only looked
+    validations:
+      required: true
+  - type: textarea
+    id: blocker
+    attributes:
+      label: What stopped you, or what was missing?
+      description: A missing PyTorch name, a browser that would not run it, a lesson that did not fit — anything.
+    validations:
+      required: false
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device (optional)
+      placeholder: Chrome 156 on a MacBook Air M2

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: What is supported, and what is deliberately absent
+    url: https://github.com/playidea-lab/borch/blob/main/docs/BOOK.md
+    about: The book lists the supported range and the reason for every missing name — worth a look before asking for one.
+  - name: Try it in your browser
+    url: https://playidea-lab.github.io/borch/site/
+    about: The playground, the lessons and the notebook — nothing to install.
