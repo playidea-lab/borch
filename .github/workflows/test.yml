@@ -1,14 +1,20 @@
 name: compared against real torch
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  # **Weekly, with no push.** This workflow follows the newest torch (decided
+  # 2026-12-08: the promise is to match real torch, and real torch is the newest), so
+  # torch can turn it red without anybody pushing — it did, between 2026-10-03 and
+  # 2026-12-08, and nobody saw it for two months because nothing ran. Monday 03:00 UTC.
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
 
-# **The interpreter and torch are pinned, numpy with them, and both pins are measured.** Unpinned, this
-# workflow took whatever PyPI had that day, and on 2026-12-08 that was torch 2.15 — which
-# removed `Tensor.qr` and `Tensor.cholesky` (gone since 2.14), so the golden could not
-# be frozen at all. Following that removal is its own change across all three
-# implementations; until it lands, the golden is frozen with the torch it was written
-# against. Python is 3.14 because the signature ledger's counts are the interpreter's
-# (`UNREADABLE_IN_TORCH` in `tests/test_torch_signatures_core.py`).
+# **torch and numpy are not pinned**: what this compares against is the newest real
+# torch. Python is pinned to 3.14 because the signature ledger's counts are the
+# interpreter's (`UNREADABLE_IN_TORCH` in `tests/test_torch_signatures_core.py`), and
+# the interpreter is the environment here, not the thing being followed.
 env:
   UV_PYTHON: "3.14"
 
@@ -45,7 +51,7 @@ jobs:
       # its checks vanish into a single `s`**, which is what happened: the reader had
       # never been run here at all. It is a test dependency and never a library one.
       - name: compare the values
-        run: uv run --with pytest --with numpy==2.5.5 --with torch==2.13.0 --with torchvision --with scipy --quiet pytest tests/ -q
+        run: uv run --with pytest --with numpy --with torch --with torchvision --with scipy --quiet pytest tests/ -q
 
       # ── the browser half, on a runner with no GPU ────────────────────────────
       #
@@ -152,7 +158,7 @@ jobs:
       # torch's version rather than about us.
       - name: freeze the golden answers from real torch
         run: >
-          uv run --with numpy==2.5.5 --with torch==2.13.0 --with torchvision --with scipy
+          uv run --with numpy --with torch --with torchvision --with scipy
           python tests/golden.py dump
       # **`--resnet` rides along.** It trains the small ResNet in the page and judges it
       # against `tests/resnet.json`, on the same page load as the golden comparison, so
