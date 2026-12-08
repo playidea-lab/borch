@@ -505,7 +505,6 @@ export async function report(): Promise<Report> {
     ["any", ints.any().dtype, flags.any().dtype],
     ["all", ints.all().dtype, flags.all().dtype],
     ["countNonzero", ints.countNonzero().dtype, flags.countNonzero().dtype],
-    ["argmax", ints.argmax().dtype, ints.argmin().dtype],
     ["logsumexp", ints.logsumexp(0).dtype, flags.logsumexp(0).dtype],
   ];
   const expected: Record<string, [DType, DType]> = {
@@ -513,7 +512,7 @@ export async function report(): Promise<Report> {
     cumsum: ["int64", "int64"], cumprod: ["int64", "int64"],
     amax: ["int64", "bool"], amin: ["int64", "bool"],
     any: ["bool", "bool"], all: ["bool", "bool"],
-    countNonzero: ["int64", "int64"], argmax: ["int64", "int64"],
+    countNonzero: ["int64", "int64"],
     logsumexp: ["float32", "float32"],
   };
   const wrong = table.filter(([name, i, b]) => {
@@ -521,10 +520,13 @@ export async function report(): Promise<Report> {
     return i !== wi || b !== wb;
   });
   want("reduction dtypes match torch's table", wrong.length === 0,
-    wrong.map(([n, i, b]) => `${n}: ${i}/${b}`).join(", ") || "11 of them");
+    wrong.map(([n, i, b]) => `${n}: ${i}/${b}`).join(", ") || "10 of them");
   // An index is not a value of the input, so bool has none to hand over: torch 2.15
   // refuses `argmax`/`argmin` on bool (NotImplementedError — the kind is held by the golden
-  // cases). The row above asks argmax and argmin of int64 instead.
+  // cases), so they stand outside the two-column table: int64 gives int64, bool is refused.
+  want("argmax and argmin of int64 are int64",
+    ints.argmax().dtype === "int64" && ints.argmin().dtype === "int64",
+    `${ints.argmax().dtype} / ${ints.argmin().dtype}`);
   wantThrow("argmax refuses bool as torch does", "argmax(): does not support bool input",
     () => flags.argmax());
   wantThrow("argmin refuses bool as torch does", "argmin(): does not support bool input",
