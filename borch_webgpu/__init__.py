@@ -157,7 +157,7 @@ from ._ops import (                                      # noqa: E402,F401
     # reaching the first argument's method, which computes. And three whose list the
     # forwarder got wrong: `round` (keyword-only `decimals`), `softmax`, `log_softmax`
     # (`dim` required).
-    solve, lstsq, matrix_rank, round, softmax, log_softmax,
+    solve, lstsq, matrix_rank, qr, cholesky, round, softmax, log_softmax,
     # Statistics. Four of the random ones are frozen by **their bounds** rather
     # than their values. The last two keep a name and refuse.
     bernoulli, binomial, hash_tensor, histogramdd, normal, poisson, trapz,

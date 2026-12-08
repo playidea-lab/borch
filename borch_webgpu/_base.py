@@ -1392,8 +1392,12 @@ def translate(exc):
     # the wording — us destroying the very phrasing that was kept so a search
     # would find it.
     said = None
+    # `TypeError` joined when torch 2.15 made `rfft` of a complex input one (borch.ts
+    # throws JavaScript's own `TypeError` there). A JavaScript slip that is a
+    # `TypeError` arrives as one too, rather than as a `RuntimeError`.
     for head, cls in (("RuntimeError: ", RuntimeError),
                       ("IndexError: ", IndexError),
+                      ("TypeError: ", TypeError),
                       ("Error: ", None)):
         if text.startswith(head):
             text, said = text[len(head):], cls
@@ -1977,6 +1981,14 @@ def _gone(name, instead):
 for _n, _i in (("eig", "linalg.eig"), ("symeig", "linalg.eigh")):
     setattr(Tensor, _n, _gone(_n, _i))
 del _n, _i
+
+
+# `qr` and `cholesky`, removed in torch 2.14: the core's method tombstones, each with its
+# old argument list and torch's notice (borch.ts refuses them too, but its message would
+# arrive through the JavaScript bridge).
+from borch._ops import _removed_cholesky_method, _removed_qr_method  # noqa: E402
+Tensor.qr = _removed_qr_method
+Tensor.cholesky = _removed_cholesky_method
 
 
 # ── sparse, storage and quantisation — **the name exists and does not fit

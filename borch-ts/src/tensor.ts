@@ -41,6 +41,25 @@ import {
 const SINGULAR_INFO = 2;
 
 /**
+ * torch 2.14's notices for the two names it removed, word for word (measured on 2.15.0).
+ * `qr`'s ends on one more sentence, which depends on `some` — see `Tensor.qr`.
+ */
+const QR_GONE =
+  "`torch.qr` is deprecated in favor of `torch.linalg.qr` and the boolean parameter " +
+  "`some` has been replaced with a string parameter `mode`.\n\n" +
+  "Q, R = torch.qr(A) should be replaced with:\n" +
+  "Q, R = torch.linalg.qr(A, mode='reduced')\n\n" +
+  "and\n\n" +
+  "Q, R = torch.qr(A, some=False) should be replaced with:\n" +
+  "Q, R = torch.linalg.qr(A, mode='complete')\n\n";
+const CHOLESKY_GONE =
+  "`torch.cholesky` is deprecated in favor of `torch.linalg.cholesky`.\n" +
+  "L = torch.cholesky(A) should be replaced with:\n" +
+  "L = torch.linalg.cholesky(A)\n" +
+  "U = torch.cholesky(A, upper=True) should be replaced with:\n" +
+  "U = torch.linalg.cholesky(A).mH";
+
+/**
  * The four things `F.pad` accepts.
  */
 export type PadMode = "constant" | "reflect" | "replicate" | "circular";
@@ -2889,9 +2908,10 @@ export class Tensor implements Node<Tensor> {
     if (dtype !== undefined) {
       // **Being asked to land on an integer is refused** (measured). What `dtype=`
       // releases is the refusal on the **input** side alone — a mean whose result is an
-      // integer still has no answer.
+      // integer still has no answer. `NotImplementedError` since torch 2.15, for both
+      // refusals; the words held.
       if (dtype !== "float32" && dtype !== "complex64") {
-        throw new RuntimeError(
+        throw new NotImplementedError(
           "mean(): could not infer output dtype. Input dtype must be either " +
             "a floating point or complex dtype");
       }
@@ -2900,7 +2920,7 @@ export class Tensor implements Node<Tensor> {
     // **It stops where torch stops** (measured). A division or a square root has no
     // answer that fits an integer cell — promoted quietly to float the way numpy does,
     // that code then breaks on real torch.
-    this.needsFloat("mean is for floating point only", "mean(): could not infer output dtype. Input dtype must be either a floating point or complex dtype");
+    this.needsFloat("mean is for floating point only", "mean(): could not infer output dtype. Input dtype must be either a floating point or complex dtype", NotImplementedError);
     const count = dim === undefined
       ? this.size
       : (this.shape[dim < 0 ? dim + this.shape.length : dim] ?? 1);
@@ -4333,9 +4353,10 @@ export class Tensor implements Node<Tensor> {
    * being the lenient one is also a divergence, and that code breaks on real torch
    * later.
    */
-  private needsFloat(what: string, phrase: string): void {
+  private needsFloat(what: string, phrase: string,
+                     kind: typeof RuntimeError | typeof NotImplementedError = RuntimeError): void {
     if (this.dtype !== "float32") {
-      throw new RuntimeError(`${what} — call \`.to("float32")\` first.\n(torch: ${phrase})`);
+      throw new kind(`${what} — call \`.to("float32")\` first.\n(torch: ${phrase})`);
     }
   }
 
@@ -4657,15 +4678,16 @@ export class Tensor implements Node<Tensor> {
    * Cuts above and below.
    *
    * **It must not be laid on top of `maximum` and `minimum`.** Those two
-   * split the gradient in half at a tie (torch does), while `clamp` passes
-   * it whole at the boundary. Laid on top, the gradient halved exactly
-   * where `x` sat on the boundary.
+   * split the gradient in half at a tie (torch does), while `clamp` does not
+   * split it. **A value exactly on a bound gets none since torch 2.15** (it was
+   * passed whole through 2.13) — measured on [0,1,2,3,4] clamped to [1,3]:
+   * [0,0,1,0,0], and each one-sided clamp the same way.
    */
   clamp(min: number, max: number): Tensor {
     const lo = f32lit(min), hi = f32lit(max);
     return this.unary(unaryWith(`clamp<${lo},${hi}>`, () => ({
       fwd: `clamp(x, ${lo}, ${hi})`,
-      bwd: `select(0.0, 1.0, x >= ${lo} && x <= ${hi})`,
+      bwd: `select(0.0, 1.0, x > ${lo} && x < ${hi})`,
     })));
   }
 
@@ -6503,7 +6525,7 @@ fn gelu_tanh_grad(x: f32) -> f32 {
     const lo = f32lit(min);
     return this.unary(unaryWith(`clampMin<${lo}>`, () => ({
       fwd: `max(x, ${lo})`,
-      bwd: `select(0.0, 1.0, x >= ${lo})`,
+      bwd: `select(0.0, 1.0, x > ${lo})`,
     })));
   }
 
@@ -6514,7 +6536,7 @@ fn gelu_tanh_grad(x: f32) -> f32 {
     const hi = f32lit(max);
     return this.unary(unaryWith(`clampMax<${hi}>`, () => ({
       fwd: `min(x, ${hi})`,
-      bwd: `select(0.0, 1.0, x <= ${hi})`,
+      bwd: `select(0.0, 1.0, x < ${hi})`,
     })));
   }
 
@@ -7545,6 +7567,31 @@ fn gelu_tanh_grad(x: f32) -> f32 {
   }
 
   /**
+   * `Tensor.cholesky(upper)` — **removed in torch 2.14**, and refused here with torch's
+   * notice. `linalg.cholesky` (or `linalgCholesky`) computes; `upper=True` is its `.mH`.
+   */
+  async cholesky(upper = false): Promise<Tensor> {
+    void upper;
+    throw new RuntimeError(
+      "`torch.cholesky` was removed in torch 2.14 — use `torch.linalg.cholesky`.\n" +
+      "(torch: This function was deprecated since version 1.9 and is now removed. " +
+      CHOLESKY_GONE + ")");
+  }
+
+  /**
+   * `Tensor.qr(some)` — **removed in torch 2.14**, and refused here with torch's notice,
+   * which ends on the `mode` this call's `some` maps to. `linalg.qr` (or `linalgQr`)
+   * computes.
+   */
+  async qr(some = true): Promise<{ q: Tensor; r: Tensor }> {
+    throw new RuntimeError(
+      "`torch.qr` was removed in torch 2.14 — use `torch.linalg.qr`.\n" +
+      "(torch: This function was deprecated since version 1.9 and is now removed. " +
+      QR_GONE + (some ? "Since `some` was set to True, use mode='reduced'."
+        : "Since `some` was set to False, use mode='complete'.") + ")");
+  }
+
+  /**
    * The lower-triangular Cholesky. Throws when the matrix is not symmetric positive
    * definite.
    *
@@ -7561,8 +7608,8 @@ fn gelu_tanh_grad(x: f32) -> f32 {
    *
    * @param upper true gives the upper triangle — `Lᵀ` instead of `L`.
    */
-  async cholesky(upper = false): Promise<Tensor> {
-    if (upper) return (await this.cholesky()).transpose();
+  async linalgCholesky(upper = false): Promise<Tensor> {
+    if (upper) return (await this.linalgCholesky()).transpose();
     const v = await this.asBatch();
     const n = v.rows;
     const ls = v.mats.map((a) => {
@@ -7598,7 +7645,7 @@ fn gelu_tanh_grad(x: f32) -> f32 {
   async choleskyEx(): Promise<{ L: Tensor; info: Tensor }> {
     const v = await this.asBatch();
     try {
-      return { L: await this.cholesky(), info: Tensor.zeros(v.lead) };
+      return { L: await this.linalgCholesky(), info: Tensor.zeros(v.lead) };
     } catch (e) {
       if (!(e instanceof LinAlgError)) throw e;
       return {
@@ -7686,12 +7733,7 @@ fn gelu_tanh_grad(x: f32) -> f32 {
    * `complete` has leftover columns in `Q` and a different derivation. That
    * side returns values only.
    */
-  async qr(some = true): Promise<{ q: Tensor; r: Tensor }> {
-    // **`torch.qr` is not `torch.linalg.qr`.** The method takes a boolean and
-    // `linalg.qr` takes a string; both are torch's, and this took the string on
-    // both doors, so `x.qr(some=false)` — a line torch code contains — did not
-    // reach the complete form. `linalg.qr` translates on its way in.
-    const mode: "reduced" | "complete" = some ? "reduced" : "complete";
+  async linalgQr(mode: "reduced" | "complete" = "reduced"): Promise<{ q: Tensor; r: Tensor }> {
     const v = await this.asBatch(false);
     const { rows, cols } = v;
     const k = Math.min(rows, cols);
@@ -8829,7 +8871,7 @@ fn gelu_tanh_grad(x: f32) -> f32 {
     if (b === null) {
       ({ values, vectors } = await this.eigh());
     } else {
-      const low = await b.cholesky();
+      const low = await b.linalgCholesky();
       // `L⁻¹ A L⁻ᵀ`, symmetrised — the two solves are the reduction.
       const half = await low.solveTriangular(this, false);
       const inner = await low.solveTriangular(half.transpose(), false);

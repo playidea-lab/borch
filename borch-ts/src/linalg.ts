@@ -129,14 +129,14 @@ export function matrixExp(input: Tensor): Promise<Tensor> {
 
 /** `cholesky(A, upper=False)` — the Cholesky factor. */
 export function cholesky(input: Tensor, upper = false): Promise<Tensor> {
-  return input.cholesky(upper);
+  return input.linalgCholesky(upper);
 }
 
 /** `qr(A, mode="reduced")` — the QR decomposition. */
 export function qr(
   a: Tensor, mode: "reduced" | "complete" = "reduced",
 ): Promise<{ q: Tensor; r: Tensor }> {
-  return a.qr(mode !== "complete");
+  return a.linalgQr(mode);
 }
 
 /**

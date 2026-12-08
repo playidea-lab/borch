@@ -29,6 +29,17 @@ import hashlib
 import numpy as np
 
 
+
+def _refused(call):
+    """The class name of what `call` raises, or "받았다" — for a name torch keeps and
+    refuses. torch 2.14 removed `Tensor.qr` and `Tensor.cholesky` (deprecated since 1.9);
+    the cases that computed through them ask for the refusal now, as the 1.9 removals do."""
+    try:
+        call()
+    except Exception as exc:                                    # noqa: BLE001
+        return type(exc).__name__
+    return "받았다"
+
 def _same_object(L, layer):
     """Whether an in-place layer handed back the tensor it was given.
 
@@ -914,8 +925,16 @@ def grad_cases(inp=None):
     folds("nanmedian(dim=0)", lambda L, x: x.nanmedian(0)[0], nan_tie)
     folds("mode() 는 마지막 자리로", lambda L, x: x.mode()[0], dup)
     folds("kthvalue(2)", lambda L, x: x.kthvalue(2)[0])
-    folds("quantile(0.5) 정확히 맞음", lambda L, x: x.quantile(0.5))
-    folds("quantile(0.3) 보간", lambda L, x: x.quantile(0.3))
+    # **`quantile` over ties stopped being a rule in torch 2.15.** Through 2.13 a sorted
+    # position went back to the slot a stable sort put there; 2.15 selects rather than
+    # sorts, and on [5,5,5,1] the four sorted positions send the gradient to slots
+    # [3,2,0,0] — two positions, one slot (measured with `interpolation="higher"` at each
+    # k/(n-1)). That is the selection algorithm showing, not a convention to copy, so the
+    # `quantile` cases ask on **distinct** values: the split between the two neighbours
+    # and the rule per `interpolation` stay asked, the tie placement does not.
+    distinct = np.array([3.0, 5.0, 4.5, 1.0, 6.0], dtype=np.float32)
+    folds("quantile(0.5) 정확히 맞음", lambda L, x: x.quantile(0.5), distinct)
+    folds("quantile(0.3) 보간", lambda L, x: x.quantile(0.3), distinct)
     folds("quantile(0.5) 짝수는 둘로", lambda L, x: x.quantile(0.5), even)
     folds("quantile(0.75) 짝수", lambda L, x: x.quantile(0.75), even)
     # **The four rules the default hides.** All four cases above pass no
@@ -925,7 +944,7 @@ def grad_cases(inp=None):
     # interpolating while the backward goes on doing it.
     for _how in ("lower", "higher", "midpoint", "nearest"):
         folds(f"quantile(0.3, {_how})",
-              lambda L, x, h=_how: x.quantile(0.3, interpolation=h))
+              lambda L, x, h=_how: x.quantile(0.3, interpolation=h), distinct)
     # **`dim` was a seat the binding never read**, and borch.ts refuses it by name —
     # so the refusal sat one call away while `quantile(x, 0.5, dim=1)` came back the
     # flattened scalar: one number where torch gives one per row, no exception, and
@@ -2825,7 +2844,7 @@ def keepdim_cases(inp=None):
     for p in (1, 3):
         add(f"arg::dist(p={p})", lambda L, k=p: A(L).dist(B(L), k))
     add("arg::cholesky(upper)",
-        lambda L: L.tensor(spd.copy()).cholesky(upper=True))
+        lambda L: _refused(lambda: L.tensor(spd.copy()).cholesky(upper=True)))
     add("arg::diag(diagonal=1)", lambda L: L.tensor(grid3.copy()).diag(1))
     add("arg::diag(diagonal=-1)", lambda L: L.tensor(grid3.copy()).diag(-1))
     add("arg::diagflat(offset=1)", lambda L: A(L).diagflat(1))
@@ -4834,7 +4853,7 @@ def opt_cases(inp=None):
     # `history_size` mean anything.
     curve = np.array([1.0, 4.0, 9.0], dtype=np.float32)
 
-    def lbfgs_real(L, steps=3, **args):
+    def lbfgs_real(L, steps=3, negate=False, **args):
         """The closure **really differentiates.** It is `sum(w·p²)`, so the gradient is `2·w·p`.
 
         A quadratic whose curvature differs by position, which is exactly the shape a
@@ -4849,6 +4868,8 @@ def opt_cases(inp=None):
                 if pp.grad is not None:
                     pp.grad = None
                 out = (pp * pp * ww).sum()
+                if negate:
+                    out = -out
                 out.backward()
                 return out
             opt.step(closure)
@@ -4856,6 +4877,12 @@ def opt_cases(inp=None):
         return L.tensor(np.stack(seen))
 
     cases.append((OPT_PREFIX + "LBFGS/진짜 기울기", lambda L: lbfgs_real(L, lr=0.1)))
+    # **`maximize` (torch 2.15) on the negated objective** — so the climb is the descent
+    # above, and the trajectory has to come out the same. A `maximize` read in one place
+    # and not the other (the gradient but not the losses the line search compares)
+    # parts from it at the first comparison.
+    cases.append((OPT_PREFIX + "LBFGS/maximize",
+                  lambda L: lbfgs_real(L, negate=True, lr=0.1, maximize=True)))
     # **The history really fills up and starts evicting.** `history_size=2` with more iterations
     # than that is what steps on the place where an old pair is dropped — the `history_size` case
     # above built no history at all, so that name selected nothing.
@@ -7871,7 +7898,7 @@ def method_name_cases(inp=None):
         ("matrix_exp", lambda L, x: x.matrix_exp()),
         ("matrix_power", lambda L, x: x.matrix_power(2)),
         ("pinverse", lambda L, x: x.pinverse()),
-        ("qr", lambda L, x: x.qr()[1]),
+        ("qr", lambda L, x: _refused(lambda: x.qr())),
         ("svd", lambda L, x: x.svd()[1]),
         ("lgamma", lambda L, x: x.lgamma()),
         ("digamma", lambda L, x: x.digamma()),
@@ -7882,7 +7909,7 @@ def method_name_cases(inp=None):
         src = sym if name in ("cholesky",) else a
         add(name, lambda L, f=fn, s=src: f(L, L.tensor(s)))
 
-    add("cholesky", lambda L: L.tensor(sym).cholesky())
+    add("cholesky", lambda L: _refused(lambda: L.tensor(sym).cholesky()))
     add("slogdet", lambda L: L.tensor(a).slogdet()[1])
     add("logdet", lambda L: L.tensor(sym).logdet())
     add("corrcoef", lambda L: L.tensor(a).corrcoef())

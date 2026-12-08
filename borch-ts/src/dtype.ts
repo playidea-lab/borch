@@ -22,7 +22,7 @@
  * category here, so the rule comes out shorter still.
  */
 
-import { RuntimeError } from "./errors.js";
+import { NotImplementedError } from "./errors.js";
 
 /**
  * The four this subset stores. **A string where torch has an object.**
@@ -135,11 +135,11 @@ export function rankOf(d: DType): number {
  * A subtraction with a bool in it.
  *
  * It carries torch's text verbatim — that text is what somebody stuck will search for.
- * **It uses `RuntimeError` as it is**: the golden froze the exception's kind name, and
- * standing up a dedicated class here would diverge from it.
+ * **It is a `NotImplementedError` since torch 2.15** (a `RuntimeError` through 2.13, same
+ * words): the golden freezes the exception's kind name, so the kind follows torch's.
  */
-function BoolSubtraction(): RuntimeError {
-  return new RuntimeError(
+function BoolSubtraction(): NotImplementedError {
+  return new NotImplementedError(
     "Subtraction, the `-` operator, with a bool tensor is not supported. " +
       "If you are trying to invert a mask, use the `~` or `logical_not()` operator instead.",
   );

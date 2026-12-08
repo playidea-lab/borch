@@ -3996,6 +3996,19 @@ def matrix_rank(input, tol=None, symmetric=False):              # noqa: A002
     return removed_matrix_rank(input, tol, symmetric)
 
 
+# **And two torch removed in 2.14** — `qr` and `cholesky`, the same way and for the same
+# reason: the forwarder would reach the first argument's method. The core's tombstones
+# carry torch's notice word for word.
+def qr(input, some=True, *, out=None):                          # noqa: A002
+    from borch._ops import removed_qr
+    return removed_qr(input, some, out=out)
+
+
+def cholesky(input, upper=False, *, out=None):                  # noqa: A002
+    from borch._ops import removed_cholesky
+    return removed_cholesky(input, upper, out=out)
+
+
 # **Three top-level names that the forwarder answered with the wrong list.** Reached
 # through `__getattr__`, `round(x, 2)` became the method call `x.round(2)` and ran,
 # and `round(x, decimals=2)` was refused as a keyword the door does not take — the
@@ -4155,7 +4168,7 @@ class _Linalg:
         in the block the two share agree — so the only thing that says so is a shape,
         and the only check that looks is this binding's golden.
         """
-        return guarded(handle(a).qr, mode != "complete")
+        return guarded(handle(a).linalgQr, mode)
 
     def __getattr__(self, name):
         # torch's abbreviations. `pinv` was empty for a long time and never
@@ -4174,8 +4187,11 @@ class _Linalg:
         # two-dimensional kernel; that side's `matmul` batches and broadcasts now, and
         # the same stale rename at the top level sent six golden cases into
         # `mm is 2-D by 2-D`.
+        # **`cholesky` is `linalgCholesky` over there since torch 2.14** removed
+        # `Tensor.cholesky`: borch.ts's `cholesky` is that method and refuses now.
         js_name = camel({"inv": "inverse", "pinv": "pinverse", "svd": "linalgSvd",
-                         "matrix_rank": "matrixRank"}.get(name, name))
+                         "matrix_rank": "matrixRank",
+                         "cholesky": "linalgCholesky"}.get(name, name))
 
         def call(x, *args, **kw):
             # **`linalg.norm` is not the `norm` method and must not be routed to it.**

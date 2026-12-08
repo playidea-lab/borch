@@ -384,7 +384,10 @@ class LBFGS:
 
     def __init__(self, params, lr=1.0, max_iter=20, max_eval=None,
                  tolerance_grad=1e-7, tolerance_change=1e-9, history_size=100,
-                 line_search_fn=None):
+                 line_search_fn=None, *, maximize=False):
+        # `maximize` (torch 2.15, keyword-only) negates the gathered gradient and every
+        # loss the method compares; `step` still returns the closure's own loss. The core
+        # does the same — see `borch._optim.LBFGS`.
         got = params.to_py() if hasattr(params, "to_py") else list(params)
         self._ps = [wrap(handle(p)) for p in got]
         if max_eval is None:
@@ -392,7 +395,8 @@ class LBFGS:
         self.param_groups = [dict(
             lr=lr, max_iter=max_iter, max_eval=max_eval,
             tolerance_grad=tolerance_grad, tolerance_change=tolerance_change,
-            history_size=history_size, line_search_fn=line_search_fn)]
+            history_size=history_size, line_search_fn=line_search_fn,
+            maximize=maximize)]
         self._state = {}
 
     def zero_grad(self, set_to_none=True):
@@ -414,7 +418,13 @@ class LBFGS:
             parts.append(_np.zeros(int(handle(p).size), dtype=_np.float32)
                          if g is None else
                          _np.asarray(g.numpy(), dtype=_np.float32).reshape(-1))
-        return _np.concatenate(parts)
+        flat = _np.concatenate(parts)
+        return -flat if self.param_groups[0].get("maximize", False) else flat
+
+    def _objective(self, got):
+        """The loss as the minimiser reads it — negated under `maximize`."""
+        value = float(got.item() if hasattr(got, "item") else got)
+        return -value if self.param_groups[0].get("maximize", False) else value
 
     def _add_step(self, size, direction):
         from ._ops import no_grad as _no_grad
@@ -449,7 +459,7 @@ class LBFGS:
         self._set_param(x)
         self._add_step(t, d)
         got = closure()
-        loss = float(got.item() if hasattr(got, "item") else got)
+        loss = self._objective(got)
         flat = self._flat_grad()
         self._set_param(x)
         return loss, flat
@@ -464,7 +474,7 @@ class LBFGS:
         st.setdefault("n_iter", 0)
 
         orig = closure()
-        loss = float(orig.item() if hasattr(orig, "item") else orig)
+        loss = self._objective(orig)
         evals = 1
         flat = self._flat_grad()
         if _np.abs(flat).max() <= tol_grad:
@@ -532,7 +542,7 @@ class LBFGS:
                 self._add_step(t, d)
                 if n_iter != max_iter:
                     got = closure()
-                    loss = float(got.item() if hasattr(got, "item") else got)
+                    loss = self._objective(got)
                     flat = self._flat_grad()
                     opt_cond = _np.abs(flat).max() <= tol_grad
                     ls_evals = 1

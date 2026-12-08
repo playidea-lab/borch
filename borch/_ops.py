@@ -2536,11 +2536,14 @@ def cos(input): return input._make(_np.cos(_float_in(input.data)), (input,),
 
 def clamp(input, min=None, max=None):
     out = _np.clip(input.data, min, max)
+    # **A value sitting exactly on a bound gets no gradient since torch 2.15** — it was
+    # 1 through 2.13. Measured on [0,1,2,3,4] clamped to [1,3]: 2.13 gave [0,1,1,1,0],
+    # 2.15 gives [0,0,1,0,0], and each one-sided clamp the same way.
     inside = _np.ones_like(input.data, dtype=bool)
     if min is not None:
-        inside &= input.data >= min
+        inside &= input.data > min
     if max is not None:
-        inside &= input.data <= max
+        inside &= input.data < max
     return input._make(out, (input,), lambda g: (g * inside,), "ClampBackward0")
 
 
@@ -7642,11 +7645,11 @@ def is_vulkan_available(*args, **kw):
 #
 # Each carries torch's old argument list, so a wrong call stops where torch stops it,
 # and torch's own first sentence.
-def _removed_by_torch(name, instead, note):
+def _removed_by_torch(name, instead, note, removed_in="1.9"):
     def refuse(*args, **kw):
         del args, kw
         raise RuntimeError(_like_torch(
-            f"`torch.{name}` was removed in torch 1.9 — use `torch.linalg.{instead}`.",
+            f"`torch.{name}` was removed in torch {removed_in} — use `torch.linalg.{instead}`.",
             "This function was deprecated since version 1.9 and is now removed. "
             + note))
     refuse.__name__ = name
@@ -7676,6 +7679,66 @@ def removed_matrix_rank(input, tol=None, symmetric=False):      # noqa: A002
         "Please use the `torch.linalg.matrix_rank` function instead. The parameter "
         "'symmetric' was renamed in `torch.linalg.matrix_rank()` to 'hermitian'.")(
         input, tol, symmetric)
+
+
+# ── and two more, removed in torch 2.14 ──────────────────────────────────────────
+#
+# `torch.qr` and `torch.cholesky` were deprecated in 1.9 too and stayed callable until
+# 2.14, which made the names refuse — the `Tensor` methods with them, `upper=True` and
+# `some=False` included. Measured on 2.15.0: the notice below is torch's, word for word,
+# and a wrong keyword still stops earlier as a `TypeError`. `linalg.qr` and
+# `linalg.cholesky` compute as before. The project follows the newest torch (decided
+# 2026-12-08), so here the names refuse as they do there.
+_QR_GONE = (
+    "`torch.qr` is deprecated in favor of `torch.linalg.qr` and the boolean parameter "
+    "`some` has been replaced with a string parameter `mode`.\n\n"
+    "Q, R = torch.qr(A) should be replaced with:\n"
+    "Q, R = torch.linalg.qr(A, mode='reduced')\n\n"
+    "and\n\n"
+    "Q, R = torch.qr(A, some=False) should be replaced with:\n"
+    "Q, R = torch.linalg.qr(A, mode='complete')\n\n")
+_CHOLESKY_GONE = (
+    "`torch.cholesky` is deprecated in favor of `torch.linalg.cholesky`.\n"
+    "L = torch.cholesky(A) should be replaced with:\n"
+    "L = torch.linalg.cholesky(A)\n"
+    "U = torch.cholesky(A, upper=True) should be replaced with:\n"
+    "U = torch.linalg.cholesky(A).mH")
+
+
+def removed_qr(input, some=True, *, out=None):                   # noqa: A002
+    """`torch.qr(input, some)` — removed in 2.14. `torch.linalg.qr(A, mode)` is the
+    successor; torch's notice ends on the `mode` this call's `some` maps to."""
+    del out
+    tail = ("Since `some` was set to True, use mode='reduced'." if some
+            else "Since `some` was set to False, use mode='complete'.")
+    return _removed_by_torch("qr", "qr", _QR_GONE + tail, removed_in="2.14")(input, some)
+
+
+def removed_cholesky(input, upper=False, *, out=None):           # noqa: A002
+    """`torch.cholesky(input, upper)` — removed in 2.14. `torch.linalg.cholesky` is the
+    successor, and `upper=True` becomes its `.mH`."""
+    del out
+    return _removed_by_torch("cholesky", "cholesky", _CHOLESKY_GONE, removed_in="2.14")(
+        input, upper)
+
+
+# The names a `TypeError` uses are the ones torch shows.
+removed_qr.__qualname__ = "qr"
+removed_cholesky.__qualname__ = "cholesky"
+
+
+def _removed_qr_method(self, some=True):
+    return removed_qr(self, some)
+
+
+def _removed_cholesky_method(self, upper=False):
+    return removed_cholesky(self, upper)
+
+
+_removed_qr_method.__name__ = "qr"
+_removed_qr_method.__qualname__ = "Tensor.qr"
+_removed_cholesky_method.__name__ = "cholesky"
+_removed_cholesky_method.__qualname__ = "Tensor.cholesky"
 
 
 def cudnn_is_acceptable(tensor):
@@ -13287,7 +13350,7 @@ _AS_METHOD = (
     "fmax", "fmin", "cross", "inner", "kron", "vdot", "count_nonzero",
     "corrcoef", "cov", "adjoint", "broadcast_to", "moveaxis", "t",
     "det", "logdet", "slogdet", "inverse", "pinverse", "matrix_exp",
-    "matrix_power", "cholesky", "qr", "svd",
+    "matrix_power", "svd",
     "digamma", "erfinv", "lgamma", "hardshrink", "prelu", "log_softmax",
     "bitwise_and", "bitwise_or", "bitwise_xor", "bitwise_not",
     "bitwise_left_shift", "bitwise_right_shift", "gcd", "lcm",
@@ -13348,6 +13411,11 @@ def _as_method(name):
 for _nm in _AS_METHOD:
     if not hasattr(Tensor, _nm):
         setattr(Tensor, _nm, _as_method(_nm))
+
+# `qr` and `cholesky` left `_AS_METHOD` when torch 2.14 removed them: the methods refuse
+# with the functions, each with its own old argument list (see `removed_qr`).
+Tensor.qr = _removed_qr_method
+Tensor.cholesky = _removed_cholesky_method
 
 # **`lu` and `lu_solve` each have two names.** The ones in this file are
 # `linalg`'s (`lu` spreads `P`, `L` and `U`, and `lu_solve` takes the factor
