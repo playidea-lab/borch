@@ -224,6 +224,10 @@ name: gpu
 on:
   workflow_dispatch:
 
+# Pinned with `test.yml` — the golden here must be the golden there.
+env:
+  UV_PYTHON: "3.14"
+
 jobs:
   golden-in-browser:
     runs-on: [self-hosted]
@@ -238,7 +242,7 @@ jobs:
       # what those cases are worth — matching our transforms against our own expected
       # values proves nothing), and without it dump counts those 14 as failures and stops.
       - name: freeze the golden
-        run: uv run --with numpy --with torch==2.13.0 --with torchvision python tests/golden.py dump
+        run: uv run --with numpy==2.5.5 --with torch==2.13.0 --with torchvision python tests/golden.py dump
 
       # borch.ts reads the golden as JSON. It is exported again here so it cannot
       # diverge from the npz.

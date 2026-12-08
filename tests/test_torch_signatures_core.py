@@ -672,9 +672,11 @@ SHORTER = {
 # `self`, and seven `Tensor` rows were exactly that: `arccosh_`, `detach`, `detach_`,
 # `is_distributed`, `is_nonzero`, `relu`, `relu_`. All seven landed in `agree`, and no
 # row anywhere moved the other way. Measured on torch 2.13.0 under 3.12 (23) and 3.14
-# (16) side by side — **the count is the interpreter's**, so the CI pins 3.14 and a
-# run on 3.12 reads 23 here.
-UNREADABLE_IN_TORCH = 16
+# (16) side by side — **the count is the interpreter's**, so both measured numbers are
+# kept and the running interpreter picks one. A third number on another interpreter is
+# a new measurement, and goes red here until it is written down with its reason.
+READS_SELF_ONLY_C = sys.version_info >= (3, 14)
+UNREADABLE_IN_TORCH = 16 if READS_SELF_ONLY_C else 23
 
 # **How many rows each namespace actually gets judged on, out of how many are filed.**
 # The measurement's docstring prints this table as prose, and prose goes stale in
@@ -782,7 +784,7 @@ JUDGED = {
     # agree. The same run turned a few dozen `prose agree` rows into plain `agree`
     # (`abs`, `sin`, `det`, …): a judgment that was already there, now on a signature
     # instead of a docstring, so the ratio does not move for them.
-    "Tensor": (478, 510),
+    "Tensor": (478 if READS_SELF_ONLY_C else 471, 510),
     # 119 → 132. Thirteen loss constructors left the uncomparable bucket when they
     # stopped being `(*args, reduction='mean', **kw)` and grew torch's own parameter
     # list, and all thirteen landed in `agree`. **The ratio moving upward is what a
