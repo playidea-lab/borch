@@ -11876,6 +11876,9 @@ function addGrad(out: Map<string, Case>, inp: Inputs): void {
   // three are asked together. All three answer now.
   const leaf = (v: number[]) => Tensor.from(v, [v.length], { requiresGrad: true });
   const even = () => leaf([1, 5, 5, 5]);
+  // `quantile`'s even-length cases on distinct values: the tie placement differed between
+  // macOS and Linux under the same torch 2.15.0 (see `tests/cases.py`).
+  const evenDistinct = () => leaf([1, 5, 4, 6]);
   const dup = () => leaf([1, 1, 2, 2, 2]);
   const nanTie = () => leaf([1, NaN, 5, 5, 5]);
   const back = (x: Tensor, got: Tensor, tag: string) => {
@@ -11907,8 +11910,8 @@ function addGrad(out: Map<string, Case>, inp: Inputs): void {
   for (const [tag, q, src] of [
     ["quantile(0.5) 정확히 맞음", 0.5, distinct],
     ["quantile(0.3) 보간", 0.3, distinct],
-    ["quantile(0.5) 짝수는 둘로", 0.5, even],
-    ["quantile(0.75) 짝수", 0.75, even],
+    ["quantile(0.5) 짝수는 둘로", 0.5, evenDistinct],
+    ["quantile(0.75) 짝수", 0.75, evenDistinct],
   ] as [string, number, () => Tensor][]) {
     out.set(`grad::접힘::${tag}`, async () => {
       const x = src();
